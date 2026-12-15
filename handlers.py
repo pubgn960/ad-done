@@ -205,10 +205,8 @@ async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFA
         rendered = format(value.quantize(Decimal("0.01")), ".2f")
         return rendered[:-3] if rendered.endswith(".00") else rendered
 
-    breakdown = " ".join((f"+{money(value)}" if value > 0 else money(value)) for value in amounts)
     ledger_text = (
         f"💰 Adjustment: ${money(amount_total)}\n\n"
-        f"{breakdown} = {money(amount_total)}\n\n"
         f"Before: {result['before']}\n"
         f"Now: {result['now']}\n"
         f"Total: {result['total']}"
