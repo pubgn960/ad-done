@@ -1214,6 +1214,7 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
                     text="❌ Order has been cancelled due to wrong password.",
                     reply_to_message_id=order.original_message_id
                 )
+                await message.reply_text("✅ Client has been informed.")
                 logger.info("[CLIENT] Wrong-password cancellation notice sent for Order #%s.", order.id)
             except Exception as e:
                 logger.exception("[CLIENT] Failed wrong-password cancellation for Order #%s: %s", order.id, e)
@@ -1243,6 +1244,7 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
                         text="⚠️ Check 2FA issue.",
                         reply_to_message_id=order.original_message_id
                     )
+                await message.reply_text("✅ Client has been informed.")
                 logger.info("[CLIENT] 2FA notice sent for Order #%s (image=%s).", order.id, is_image)
             except Exception as e:
                 logger.exception("[CLIENT] Failed 2FA notice for Order #%s: %s", order.id, e)
@@ -1263,6 +1265,7 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
                     text="❌ No event. Order cancelled.",
                     reply_to_message_id=order.original_message_id
                 )
+                await message.reply_text("✅ Client has been informed.")
                 logger.info("[CLIENT] No-event cancellation notice sent for Order #%s.", order.id)
             except Exception as e:
                 logger.exception("[CLIENT] Failed no-event cancellation for Order #%s: %s", order.id, e)
