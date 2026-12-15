@@ -83,7 +83,9 @@ from database import (
     remove_loader_by_id,
     get_all_loaders,
     reload_loaders_cache,
-    set_bot_active_status
+    set_bot_active_status,
+    get_category_a_prices,
+    replace_category_a_prices
 )
 from models import Order
 from utils import (
@@ -105,6 +107,8 @@ LOADER_ADD_SESSION: Dict[int, Dict[str, Any]] = {}
 
 # Temporary memory state for interactive price input workflow (order_id -> session dict)
 PRICE_INPUT_SESSION: Dict[int, Dict[str, Any]] = {}
+
+CATEGORY_A_PRICE_UPDATE_SESSION: Dict[int, bool] = {}
 
 # Cache for deduplicating status warning reply messages per media group (album)
 WARNED_MEDIA_GROUPS: Dict[str, bool] = {}
@@ -645,7 +649,8 @@ async def price_callback_handler(update: Update, context: ContextTypes.DEFAULT_T
             return
 
         # Check for automatic Category A price based on order package or Double CP combo
-        matched_price = get_category_a_price(order.package)
+        normal_prices, double_prices = await get_category_a_prices()
+        matched_price = get_category_a_price(order.package, normal_prices, double_prices)
         if matched_price:
             new_price_text = f"💰 Price: {matched_price}"
             reply_target_id = order.original_message_id or query.message.message_id
@@ -2090,6 +2095,90 @@ async def restore_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     except Exception as e:
         logger.exception(f"Error restoring database backup: {e}")
         await update.effective_message.reply_text(f"❌ Database restore failed: {e}")
+
+
+async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Starts the admin-only Category A bulk price update flow."""
+    if not await check_admin_permission(update):
+        return
+    user = update.effective_user
+    if not user:
+        return
+    CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = True
+    await update.effective_message.reply_text(
+        "💰 <b>Category A Price Update</b>\n\n"
+        "Reply to this message with the complete price list. Use this format:\n"
+        "<code>Normal</code>\n"
+        "<code>10800 82.5</code>\n<code>5040 41.5</code>\n<code>2400 21</code>\n"
+        "<code>880 9.5</code>\n<code>420 5</code>\n<code>80 1</code>\n\n"
+        "<code>Double</code>\n"
+        "<code>8000+8000 82.5</code>\n<code>4000+4000 41.5</code>\n"
+        "<code>2000+2000 21</code>\n<code>800+800 9.5</code>\n<code>400+400 5</code>\n\n"
+        "⚠️ A valid list replaces the full Category A catalog. Category B is unaffected.",
+        parse_mode="HTML"
+    )
+
+
+async def category_a_price_update_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Validates and saves a complete Category A catalog sent as a reply to /updateprice."""
+    message, user = update.effective_message, update.effective_user
+    if not message or not user or user.id not in CATEGORY_A_PRICE_UPDATE_SESSION:
+        return
+    if not is_admin(user.id):
+        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+        return
+    if not message.reply_to_message:
+        return
+
+    normal_prices: Dict[int, str] = {}
+    double_prices: Dict[str, str] = {}
+    supported_normal = {10800, 5040, 2400, 880, 420, 80}
+    supported_double = {"8000+8000", "4000+4000", "2000+2000", "800+800", "400+400"}
+    errors = []
+    for raw_line in (message.text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.lower() in {"normal", "normal cp", "double", "double cp", "category a"}:
+            continue
+        match = re.fullmatch(r"(\d+(?:\+\d+)?)\s*(?:cp)?\s*(?:→|->|=|:|\s)\s*\$?([0-9]+(?:\.[0-9]{1,2})?)", line, re.IGNORECASE)
+        if not match:
+            errors.append(line)
+            continue
+        package, amount = match.groups()
+        price = "$" + amount
+        if "+" in package:
+            if package not in supported_double or package in double_prices:
+                errors.append(line)
+            else:
+                double_prices[package] = price
+        else:
+            key = int(package)
+            if key not in supported_normal or key in normal_prices:
+                errors.append(line)
+            else:
+                normal_prices[key] = price
+
+    missing_normal = supported_normal - set(normal_prices)
+    missing_double = supported_double - set(double_prices)
+    if errors or missing_normal or missing_double:
+        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+        details = []
+        if errors:
+            details.append("Invalid/duplicate lines: " + ", ".join(errors))
+        if missing_normal:
+            details.append("Missing Normal packages: " + ", ".join(map(str, sorted(missing_normal, reverse=True))))
+        if missing_double:
+            details.append("Missing Double packages: " + ", ".join(sorted(missing_double, key=len, reverse=True)))
+        await message.reply_text("❌ Price list was not saved.\n" + "\n".join(details) + "\nRun /updateprice to try again.")
+        return
+
+    await replace_category_a_prices(normal_prices, double_prices)
+    CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+    await message.reply_text(
+        "✅ <b>Category A prices updated successfully!</b>\n"
+        f"Normal CP: {len(normal_prices)} entries\nDouble CP: {len(double_prices)} entries\n"
+        "Category B was not changed.",
+        parse_mode="HTML"
+    )
 
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
