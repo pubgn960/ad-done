@@ -174,6 +174,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                 with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
                      patch("delivery.mark_order_delivered", AsyncMock()), \
                      patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
+                     patch("delivery.post_category_a_ledger", AsyncMock(side_effect=lambda **kw: {"before": "0", "now": kw["price_str"].replace("$", ""), "total": kw["price_str"].replace("$", "")})), \
                      patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "A"}), \
                      patch("delivery.BOT_SETTINGS", {"source_group_id": -100111222, "delivery_group_id": -100333444}):
 
@@ -187,7 +188,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     ]
                     self.assertEqual(len(price_calls), 1)
                     kwargs = price_calls[0][1]
-                    self.assertEqual(kwargs["text"], f"💰 Price: {expected_price}")
+                    self.assertEqual(kwargs["text"], f"💰 Price: ${expected_price.replace("$", "")}\\n\\nBefore: 0\\nNow: {expected_price.replace("$", "")}\\nTotal: {expected_price.replace("$", "")}")
                     self.assertEqual(kwargs["reply_to_message_id"], 701)
 
                     # 2. NO inline keyboard / buttons attached
@@ -236,6 +237,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                 with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
                      patch("delivery.mark_order_delivered", AsyncMock()), \
                      patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
+                     patch("delivery.post_category_a_ledger", AsyncMock(side_effect=lambda **kw: {"before": "0", "now": kw["price_str"].replace("$", ""), "total": kw["price_str"].replace("$", "")})), \
                      patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "A"}), \
                      patch("delivery.BOT_SETTINGS", {"source_group_id": -100111222, "delivery_group_id": -100333444}):
 
@@ -248,7 +250,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     ]
                     self.assertEqual(len(price_calls), 1)
                     kwargs = price_calls[0][1]
-                    self.assertEqual(kwargs["text"], f"💰 Price: {expected_price}")
+                    self.assertEqual(kwargs["text"], f"💰 Price: ${expected_price.replace("$", "")}\\n\\nBefore: 0\\nNow: {expected_price.replace("$", "")}\\nTotal: {expected_price.replace("$", "")}")
                     self.assertNotIn("reply_markup", kwargs)
                     mock_update_price.assert_called_once_with(302, expected_price, price_msg_id=899)
 
