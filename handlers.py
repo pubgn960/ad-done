@@ -1255,7 +1255,7 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
         return
 
     # No event: cancel order and notify the customer in the original Client Group.
-    if re.search(r"\\bno\\s+event\\b", normalized_loader_text):
+    if re.search(r"\bno\s+event\b", normalized_loader_text):
         client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
         if client_chat_id:
             try:
