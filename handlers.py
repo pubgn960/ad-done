@@ -1201,6 +1201,57 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
         logger.info("[LOADER] Ignored reply that does not match any active order.")
         return
 
+    normalized_loader_text = re.sub(r"[^a-z0-9]+", " ", text_content.lower()).strip()
+
+    # Wrong password: cancel the order and notify the customer in the original Client Group.
+    if "wrong password" in normalized_loader_text or "password wrong" in normalized_loader_text:
+        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
+        if client_chat_id:
+            try:
+                await cancel_order(order.id)
+                await context.bot.send_message(
+                    chat_id=client_chat_id,
+                    text="❌ Order has been cancelled due to wrong password.",
+                    reply_to_message_id=order.original_message_id
+                )
+                logger.info("[CLIENT] Wrong-password cancellation notice sent for Order #%s.", order.id)
+            except Exception as e:
+                logger.exception("[CLIENT] Failed wrong-password cancellation for Order #%s: %s", order.id, e)
+        await safe_set_message_reaction(
+            bot=context.bot, chat_id=chat.id, message_id=message.message_id,
+            emoji="❌", fallback_emoji="⚠️", log_tag="[REACTION]"
+        )
+        return
+
+    # 2FA text-only: ask the customer to check the 2FA issue; keep the order pending.
+    if re.search(r"\\b2\\s*fa\\b", normalized_loader_text):
+        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
+        is_image = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
+        if client_chat_id:
+            try:
+                if is_image:
+                    await cancel_order(order.id)
+                    await context.bot.copy_message(
+                        chat_id=client_chat_id,
+                        from_chat_id=chat.id,
+                        message_id=message.message_id,
+                        caption="⚠️ 2FA issue. Order cancelled."
+                    )
+                else:
+                    await context.bot.send_message(
+                        chat_id=client_chat_id,
+                        text="⚠️ Check 2FA issue.",
+                        reply_to_message_id=order.original_message_id
+                    )
+                logger.info("[CLIENT] 2FA notice sent for Order #%s (image=%s).", order.id, is_image)
+            except Exception as e:
+                logger.exception("[CLIENT] Failed 2FA notice for Order #%s: %s", order.id, e)
+        await safe_set_message_reaction(
+            bot=context.bot, chat_id=chat.id, message_id=message.message_id,
+            emoji="⚠️", fallback_emoji="❌", log_tag="[REACTION]"
+        )
+        return
+
     # Wrong Details Workflow: Check if loader reply contains the word 'wrong' (case-insensitive)
     if "wrong" in text_content.lower():
         logger.info(f"[LOADER] Wrong details reported by loader for Order #{order.id}.")
