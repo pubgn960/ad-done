@@ -24,7 +24,8 @@ from database import (
     get_current_settings,
     mark_order_delivered,
     delete_orders_by_email,
-    update_order_price
+    update_order_price,
+    post_category_a_ledger
 )
 from models import Order, Image
 from utils import safe_set_message_reaction
@@ -89,9 +90,8 @@ async def deliver_order_by_id(
     Delivers stored image albums for an order to the Client Group, placing Email as the caption
     of the FIRST image in the album (no separate text message or summary card sent to customer),
     adds ❤️ reactions to original customer message and loader delivery message, and notifies Loader Group.
-    Supports Category A Only Price Workflow in Client Group:
-    - Category A: Attaches '💰 Price' button in Client Group (client_chat_id & original_message_id).
-    - Category B: Attaches NO Price buttons, keeping existing Category B workflow unchanged.
+    Category A only: posts the order price and running Client Group ledger after delivery.
+    Category B delivery and pricing behavior remains unchanged.
     """
     order = await get_order_by_id(order_id)
 
@@ -258,22 +258,36 @@ async def deliver_order_by_id(
     order_category = order.category or (CLIENT_GROUPS_CACHE.get(client_chat_id, "A") if client_chat_id else "A")
     if order_category == "A" and client_chat_id:
         matched_price = order.price or get_category_a_price(order.package)
-        if matched_price:
-            # Prevent duplicate price messages if already sent during album delivery or retry handling
-            if not order.price_msg_id:
-                try:
-                    price_text = f"💰 Price: {matched_price}"
+        if matched_price and not order.price_msg_id:
+            try:
+                ledger = await post_category_a_ledger(
+                    order_id=order.id,
+                    client_chat_id=client_chat_id,
+                    price_str=matched_price
+                )
+                if ledger:
+                    price_text = (
+                        f"💰 Price: ${ledger['now']}\\n\\n"
+                        f"Before: {ledger['before']}\\n"
+                        f"Now: {ledger['now']}\\n"
+                        f"Total: {ledger['total']}"
+                    )
                     sent_price_msg = await bot.send_message(
                         chat_id=client_chat_id,
                         text=price_text,
                         reply_to_message_id=order.original_message_id
                     )
                     await update_order_price(order.id, matched_price, price_msg_id=sent_price_msg.message_id)
-                    logger.info(f"[PRICE] Category A text price posted in Client Group {client_chat_id} for Order #{order.id}: '{price_text}'")
-                except Exception as e:
-                    logger.exception(f"[PRICE] Failed to send price message to Client Group: {e}")
-            elif not order.price:
-                await update_order_price(order.id, matched_price)
+                    logger.info(
+                        f"[LEDGER] Category A ledger posted in Client Group {client_chat_id} "
+                        f"for Order #{order.id}: '{price_text}'"
+                    )
+                elif not order.price:
+                    await update_order_price(order.id, matched_price)
+            except Exception as e:
+                logger.exception(f"[LEDGER] Failed to post Category A ledger for Order #{order.id}: {e}")
+        elif matched_price and not order.price:
+            await update_order_price(order.id, matched_price)
 
     # 6. Optional post-delivery cleanup
     if Config.DELETE_AFTER_DELIVERY:
