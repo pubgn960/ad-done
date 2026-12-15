@@ -7,7 +7,7 @@ Multi Loader Approval System, and Category A Only Price Workflow with prompt & c
 
 from datetime import datetime, timezone
 from typing import List, Optional
-from sqlalchemy import String, Integer, BigInteger, DateTime, ForeignKey, Index, Boolean
+from sqlalchemy import String, Integer, BigInteger, DateTime, ForeignKey, Index, Boolean, Numeric, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -195,6 +195,34 @@ class Image(Base):
 
     def __repr__(self) -> str:
         return f"<Image(id={self.id}, order_id={self.order_id}, file_type='{self.file_type}', position={self.position})>"
+
+
+class ClientLedger(Base):
+    """Running Category A balance, maintained separately for each Client Group."""
+
+    __tablename__ = "client_ledgers"
+
+    client_chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    balance: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+
+
+class LedgerEntry(Base):
+    """One immutable ledger posting per delivered Category A order."""
+
+    __tablename__ = "ledger_entries"
+    __table_args__ = (UniqueConstraint("order_id", name="uq_ledger_entries_order_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    client_chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    balance_before: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    balance_after: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False
+    )
 
 
 # Compound index for email + creation timestamp queries
