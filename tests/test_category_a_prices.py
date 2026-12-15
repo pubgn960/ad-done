@@ -198,7 +198,12 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     res = await deliver_order_by_id(bot=bot, order_id=301)
                     self.assertTrue(res)
 
-                    # 1. Plain text price message sent in Client Group
+                    # First delivered image carries package and price details.
+                    sent_media = bot.send_media_group.call_args.kwargs["media"]
+                    self.assertIn("Delivered Package", sent_media[0].caption)
+                    self.assertIn("Price:", sent_media[0].caption)
+
+                    # 1. Ledger reply is posted to the delivered image.
                     price_calls = [
                         c for c in bot.send_message.call_args_list
                         if c[1].get("chat_id") == -100111222
@@ -207,7 +212,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     kwargs = price_calls[0][1]
                     price_value = expected_price.replace("$", "")
                     self.assertEqual(kwargs["text"], f"Before 0$\nNow {price_value}$\nTotal {price_value}$")
-                    self.assertEqual(kwargs["reply_to_message_id"], 701)
+                    self.assertEqual(kwargs["reply_to_message_id"], 887)
 
                     # 2. NO inline keyboard / buttons attached
                     self.assertNotIn("reply_markup", kwargs)
