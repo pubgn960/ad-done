@@ -165,7 +165,7 @@ def is_valid_price_string(text: str) -> bool:
 # ==========================================
 
 async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Allow only Super Admins to add Category A ledger amounts using +amount text/captions."""
+    """Allow only Super Admins to add (+) or deduct (-) Category A ledger amounts."""
     message = update.effective_message
     chat = update.effective_chat
     user = update.effective_user
@@ -180,14 +180,15 @@ async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFA
         return
 
     content = message.caption or message.text or ""
-    matches = re.findall(r"(?<![\w.])\+(\d+(?:\.\d{1,2})?)", content)
+    matches = re.findall(r"(?<![\w.])([+-])(\d+(?:\.\d{1,2})?)", content)
     if not matches:
         return
 
-    amounts = [Decimal(value) for value in matches]
+    amounts = [
+        Decimal(value) if sign == "+" else -Decimal(value)
+        for sign, value in matches
+    ]
     amount_total = sum(amounts, Decimal("0.00"))
-    if amount_total <= 0:
-        return
 
     # Telegram update_id is globally unique for this bot; negative IDs distinguish manual entries.
     ledger_id = -(int(update.update_id) + 1)
@@ -204,9 +205,9 @@ async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFA
         rendered = format(value.quantize(Decimal("0.01")), ".2f")
         return rendered[:-3] if rendered.endswith(".00") else rendered
 
-    breakdown = " + ".join(money(value) for value in amounts)
+    breakdown = " ".join((f"+{money(value)}" if value > 0 else money(value)) for value in amounts)
     ledger_text = (
-        f"💰 Price: ${money(amount_total)}\n\n"
+        f"💰 Adjustment: ${money(amount_total)}\n\n"
         f"{breakdown} = {money(amount_total)}\n\n"
         f"Before: {result['before']}\n"
         f"Now: {result['now']}\n"
