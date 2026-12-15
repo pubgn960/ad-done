@@ -67,6 +67,7 @@ from handlers import (
     turn_on_command,
     turn_off_command,
     updateprice_command,
+    getprice_command,
     category_a_price_update_text_handler
 )
 
@@ -127,6 +128,7 @@ async def post_init(application: Application) -> None:
         BotCommand("delivery", "Set Loader Group"),
         BotCommand("paymentgroup", "Set Payment Review Group"),
         BotCommand("updateprice", "Update Category A CP Prices"),
+        BotCommand("getprice", "Show Category A CP Prices"),
         BotCommand("a", "Set Category A"),
         BotCommand("b", "Set Category B"),
         BotCommand("category", "View Group Category"),
@@ -195,6 +197,7 @@ def main() -> None:
     application.add_handler(CommandHandler("delivery", delivery_command))
     application.add_handler(CommandHandler("paymentgroup", paymentgroup_command))
     application.add_handler(CommandHandler("updateprice", updateprice_command))
+    application.add_handler(CommandHandler("getprice", getprice_command))
     application.add_handler(CommandHandler(["a", "A"], category_a_command))
     application.add_handler(CommandHandler(["b", "B"], category_b_command))
     application.add_handler(CommandHandler("category", category_check_command))
