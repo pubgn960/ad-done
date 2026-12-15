@@ -24,6 +24,7 @@ from database import init_db, cleanup_old_records, check_order_timeouts, reload_
 from utils import setup_logging
 from handlers import (
     manual_ledger_entry_handler,
+    paid_command,
     source_group_handler,
     edited_message_handler,
     delivery_group_handler,
@@ -199,6 +200,7 @@ def main() -> None:
     application.add_handler(CommandHandler("paymentgroup", paymentgroup_command))
     application.add_handler(CommandHandler("updateprice", updateprice_command))
     application.add_handler(CommandHandler("getprice", getprice_command))
+    application.add_handler(CommandHandler("paid", paid_command))
     application.add_handler(CommandHandler(["a", "A"], category_a_command))
     application.add_handler(CommandHandler(["b", "B"], category_b_command))
     application.add_handler(CommandHandler("category", category_check_command))
