@@ -188,7 +188,8 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     ]
                     self.assertEqual(len(price_calls), 1)
                     kwargs = price_calls[0][1]
-                    self.assertEqual(kwargs["text"], f"💰 Price: ${expected_price.replace("$", "")}\\n\\nBefore: 0\\nNow: {expected_price.replace("$", "")}\\nTotal: {expected_price.replace("$", "")}")
+                    price_value = expected_price.replace("$", "")
+                    self.assertEqual(kwargs["text"], f"💰 Price: ${price_value}\n\nBefore: 0\nNow: {price_value}\nTotal: {price_value}")
                     self.assertEqual(kwargs["reply_to_message_id"], 701)
 
                     # 2. NO inline keyboard / buttons attached
@@ -250,7 +251,8 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     ]
                     self.assertEqual(len(price_calls), 1)
                     kwargs = price_calls[0][1]
-                    self.assertEqual(kwargs["text"], f"💰 Price: ${expected_price.replace("$", "")}\\n\\nBefore: 0\\nNow: {expected_price.replace("$", "")}\\nTotal: {expected_price.replace("$", "")}")
+                    price_value = expected_price.replace("$", "")
+                    self.assertEqual(kwargs["text"], f"💰 Price: ${price_value}\n\nBefore: 0\nNow: {price_value}\nTotal: {price_value}")
                     self.assertNotIn("reply_markup", kwargs)
                     mock_update_price.assert_called_once_with(302, expected_price, price_msg_id=899)
 
