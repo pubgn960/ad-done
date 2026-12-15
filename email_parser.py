@@ -6,6 +6,7 @@ Includes extract_last_email helper for Loader caption email overrides.
 
 import re
 import logging
+from decimal import Decimal, InvalidOperation
 from typing import Optional, List, Dict, Any, Tuple, Union
 from config import CATEGORY_A_NORMAL_CP_PRICES, CATEGORY_A_DOUBLE_CP_PRICES
 
@@ -642,26 +643,23 @@ def get_category_a_price(
     if not text:
         return None
 
-    # 1. Match Double CP Event combination
-    # Stored format is typically: "Double CP: 8000+8000 (Total: 16000 CP)" or raw "8000+8000" / "8+8"
+    # 1. Match every Double CP combination in the order and add their prices.
     is_double = "double cp" in text.lower() or "+" in text
     if is_double:
-        # Check canonical combination format first: e.g. "8000+8000", "4000+4000", etc.
-        combo_match = re.search(r'\b(8000\+8000|4000\+4000|2000\+2000|800\+800|400\+400|80\+80)\b', text)
-        if combo_match:
-            combo = combo_match.group(1)
-            # Match strictly against Double CP price table:
-            return double_prices.get(combo)
-
-        # Fallback to extract_double_cp_package if raw text with shorthands (e.g. "8+8", "4k+4k")
-        extracted_double = extract_double_cp_package(text)
-        if extracted_double:
-            combo = extracted_double["combination"]
-            return double_prices.get(combo)
-
-        # Strict rule: Double CP must never fall through to Normal CP or match by total CP
-        return None
-
+        extracted_doubles = extract_double_cp_packages(text)
+        if not extracted_doubles:
+            return None
+        total_price = Decimal('0')
+        for item in extracted_doubles:
+            price = double_prices.get(item['combination'])
+            if price is None:
+                return None
+            try:
+                total_price += Decimal(str(price).replace('$', '').replace(',', '').strip())
+            except InvalidOperation:
+                logger.warning('Invalid Category A price for Double CP package %s: %r', item['combination'], price)
+                return None
+        return f'${total_price:.2f}'.rstrip('0').rstrip('.')
     # 2. Match Normal CP package
     # Check for direct integer package (e.g. "10800 CP", "5040", "2400 CP", etc.)
     match_cp = re.search(r'(?<![.\-+\d])\b(\d+)\s*(?:CP)?\b(?![.\-+\d])', text, re.IGNORECASE)
