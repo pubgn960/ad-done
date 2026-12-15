@@ -15,7 +15,7 @@ from telegram import Bot, InputMediaPhoto, InputMediaDocument, InlineKeyboardMar
 from telegram.error import TelegramError, RetryAfter, TimedOut, NetworkError
 
 from config import Config
-from email_parser import extract_last_email, get_category_a_price
+from email_parser import extract_last_email, get_category_a_price, extract_double_cp_packages
 from database import (
     BOT_SETTINGS,
     CLIENT_GROUPS_CACHE,
@@ -264,6 +264,17 @@ async def deliver_order_by_id(
         matched_price = order.price or get_category_a_price(
             order.package, normal_prices=normal_prices, double_prices=double_prices
         )
+        price_breakdown = None
+        if order.package and ("+" in order.package or "double cp" in order.package.lower()):
+            package_parts = extract_double_cp_packages(order.package)
+            if package_parts:
+                part_prices = [double_prices.get(part["combination"]) for part in package_parts]
+                if all(part_prices):
+                    from decimal import Decimal
+                    values = [Decimal(str(value).replace("$", "").replace(",", "").strip()) for value in part_prices]
+                    breakdown_total = sum(values, Decimal("0"))
+                    fmt = lambda value: f"{value:.2f}".rstrip("0").rstrip(".")
+                    price_breakdown = " + ".join(fmt(value) for value in values) + f" = {fmt(breakdown_total)}"
         if matched_price and not order.price_msg_id:
             try:
                 ledger = await post_category_a_ledger(
@@ -272,8 +283,10 @@ async def deliver_order_by_id(
                     price_str=matched_price
                 )
                 if ledger:
+                    breakdown_line = f"{price_breakdown}\n\n" if price_breakdown else ""
                     price_text = (
                         f"💰 Price: ${ledger['now']}\n\n"
+                        f"{breakdown_line}"
                         f"Before: {ledger['before']}\n"
                         f"Now: {ledger['now']}\n"
                         f"Total: {ledger['total']}"
