@@ -74,6 +74,7 @@ class TestCategoryACPPrices(unittest.TestCase):
             "Double CP: 2000+2000 (Total: 4000 CP)": "$20.50",
             "Double CP: 800+800 (Total: 1600 CP)": "$9",
             "Double CP: 400+400 (Total: 800 CP)": "$4.75",
+            "Double CP: 80+80 (Total: 160 CP)": "$1",
         }
         for pkg, expected_price in expected.items():
             with self.subTest(package=pkg):
@@ -106,8 +107,8 @@ class TestCategoryACPPrices(unittest.TestCase):
         self.assertIsNone(get_category_a_price("1600 CP"))
         self.assertIsNone(get_category_a_price("800 CP"))
 
-        self.assertIsNone(get_category_a_price("Double CP: 80+80 (Total: 160 CP)"))
-        self.assertIsNone(get_category_a_price("80+80"))
+        self.assertEqual(get_category_a_price("Double CP: 80+80 (Total: 160 CP)"), "$1")
+        self.assertEqual(get_category_a_price("80+80"), "$1")
 
         self.assertIsNone(get_category_a_price("5000 CP"))
         self.assertIsNone(get_category_a_price("12000 CP"))
@@ -211,6 +212,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
             ("Double CP: 2000+2000 (Total: 4000 CP)", "$20.50"),
             ("Double CP: 800+800 (Total: 1600 CP)", "$9"),
             ("Double CP: 400+400 (Total: 800 CP)", "$4.75"),
+            ("Double CP: 80+80 (Total: 160 CP)", "$1"),
         ]
 
         for pkg, expected_price in double_cases:
@@ -258,7 +260,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
 
     async def test_delivery_unlisted_package_no_price_message(self):
         """Unlisted packages (e.g. 5000 CP or Double CP 80+80) must NOT receive a price message or button."""
-        unlisted = ["5000 CP", "Double CP: 80+80 (Total: 160 CP)", "Standard Package", "12000 CP"]
+        unlisted = ["5000 CP", "Standard Package", "12000 CP"]
 
         for pkg in unlisted:
             with self.subTest(package=pkg):
