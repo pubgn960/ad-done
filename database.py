@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import joinedload
 
 from config import Config
-from models import Base, Order, Image, Settings, AuthorizedUser, ClientGroup, Loader
+from models import Base, Order, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +93,17 @@ async def init_db() -> None:
                 await conn.execute(text("ALTER TABLE settings ADD COLUMN is_active BOOLEAN DEFAULT TRUE;"))
     except Exception as e:
         logger.debug(f"Schema migration note for is_active column: {e}")
+
+    # Seed Category A catalog only when empty; never overwrite admin-managed prices.
+    async with AsyncSessionLocal() as session:
+        existing_prices = await session.execute(select(CategoryAPrice.id).limit(1))
+        if existing_prices.scalar_one_or_none() is None:
+            from config import CATEGORY_A_NORMAL_CP_PRICES, CATEGORY_A_DOUBLE_CP_PRICES
+            session.add_all(
+                [CategoryAPrice(package_type="normal", package_key=str(k), price=v) for k, v in CATEGORY_A_NORMAL_CP_PRICES.items()]
+                + [CategoryAPrice(package_type="double", package_key=k, price=v) for k, v in CATEGORY_A_DOUBLE_CP_PRICES.items()]
+            )
+            await session.commit()
 
     logger.info("Database initialized successfully.")
 
@@ -1062,3 +1073,29 @@ async def get_db_file_path() -> Optional[str]:
         if os.path.exists(path):
             return path
     return None
+
+
+# ==========================================
+# Category A Editable Price Catalog
+# ==========================================
+
+async def get_category_a_prices() -> Tuple[Dict[int, str], Dict[str, str]]:
+    """Returns persisted Category A Normal and Double CP price maps."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(CategoryAPrice))
+        rows = result.scalars().all()
+        normal = {int(row.package_key): row.price for row in rows if row.package_type == "normal"}
+        double = {row.package_key: row.price for row in rows if row.package_type == "double"}
+        return normal, double
+
+
+async def replace_category_a_prices(normal_prices: Dict[int, str], double_prices: Dict[str, str]) -> None:
+    """Atomically replaces the full Category A catalog; Category B is not involved."""
+    async with AsyncSessionLocal() as session:
+        await session.execute(delete(CategoryAPrice))
+        session.add_all(
+            [CategoryAPrice(package_type="normal", package_key=str(k), price=v) for k, v in normal_prices.items()]
+            + [CategoryAPrice(package_type="double", package_key=k, price=v) for k, v in double_prices.items()]
+        )
+        await session.commit()
+    logger.info("[PRICE] Replaced Category A catalog: %s normal, %s double entries", len(normal_prices), len(double_prices))
