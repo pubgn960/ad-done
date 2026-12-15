@@ -19,6 +19,7 @@ import sys
 import html
 import shutil
 import logging
+from decimal import Decimal
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
@@ -179,7 +180,7 @@ async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFA
         return
 
     content = message.caption or message.text or ""
-    matches = re.findall(r"(?<![\\w.])\\+(\\d+(?:\\.\\d{1,2})?)", content)
+    matches = re.findall(r"(?<![\w.])\+(\d+(?:\.\d{1,2})?)", content)
     if not matches:
         return
 
@@ -205,10 +206,10 @@ async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFA
 
     breakdown = " + ".join(money(value) for value in amounts)
     ledger_text = (
-        f"💰 Price: ${money(amount_total)}\\n\\n"
-        f"{breakdown} = {money(amount_total)}\\n\\n"
-        f"Before: {result['before']}\\n"
-        f"Now: {result['now']}\\n"
+        f"💰 Price: ${money(amount_total)}\n\n"
+        f"{breakdown} = {money(amount_total)}\n\n"
+        f"Before: {result['before']}\n"
+        f"Now: {result['now']}\n"
         f"Total: {result['total']}"
     )
     await context.bot.send_message(
