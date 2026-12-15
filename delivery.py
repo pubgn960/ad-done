@@ -49,19 +49,18 @@ async def send_media_group_with_retry(
     reply_to_message_id: Optional[int] = None,
     max_retries: int = Config.MAX_RETRY,
     delay: float = Config.RETRY_DELAY
-) -> bool:
-    """Sends a media group to a Telegram chat with retry handling for rate limits and network glitches."""
+) -> Optional[List[Any]]:
+    """Sends a media group and returns Telegram messages, retrying transient failures."""
     if not media:
-        return True
+        return []
 
     for attempt in range(1, max_retries + 1):
         try:
-            await bot.send_media_group(
+            return await bot.send_media_group(
                 chat_id=chat_id,
                 media=media,
                 reply_to_message_id=reply_to_message_id if attempt == 1 else None
             )
-            return True
         except RetryAfter as e:
             wait_time = e.retry_after + 1
             logger.warning(f"Telegram Rate Limit (RetryAfter). Waiting {wait_time}s (Attempt {attempt}/{max_retries})...")
@@ -76,7 +75,7 @@ async def send_media_group_with_retry(
             logger.error(f"Unexpected error delivering media group: {e}")
             break
 
-    return False
+    return None
 
 
 async def deliver_order_by_id(
@@ -163,6 +162,31 @@ async def deliver_order_by_id(
 
     logger.info(f"[DELIVERY] Delivering Order #{order_id} ({total_images} images, caption email: '{email_for_caption}') to Client Group {client_chat_id}")
 
+    # Resolve Category A price before delivery so the image caption can include package and price.
+    order_category = order.category or (CLIENT_GROUPS_CACHE.get(client_chat_id, "A") if client_chat_id else "A")
+    matched_price = None
+    if order_category == "A" and client_chat_id:
+        normal_prices, double_prices = await get_category_a_prices()
+        double_prices.setdefault("80+80", "$1")
+        matched_price = order.price or get_category_a_price(
+            order.package, normal_prices=normal_prices, double_prices=double_prices
+        )
+
+    package_label = (order.package or "Package").strip()
+    package_label = package_label.replace("Double CP:", "").strip()
+    package_label = package_label.split("(Total:")[0].strip()
+    if package_label and "CP" not in package_label.upper():
+        package_label += " CP"
+
+    delivery_caption = email_for_caption
+    if order_category == "A" and matched_price:
+        display_price = str(matched_price).replace("$", "").strip()
+        delivery_caption += (
+            f"\\n\\n📦 Delivered Package"
+            f"\\n\\n✅ {package_label}"
+            f"\\n\\n💰 Price: {display_price}$"
+        )
+
     # 1. Dispatch image albums to Client Group in batches of max 10 items (grouped by file_type)
     grouped_batches: List[List[Image]] = []
     current_batch: List[Image] = []
@@ -194,14 +218,16 @@ async def deliver_order_by_id(
         if idx > 0:
             await asyncio.sleep(1.0)
 
-        sent = await send_media_group_with_retry(
+        sent_messages = await send_media_group_with_retry(
             bot=bot,
             chat_id=client_chat_id,
             media=media_group,
             reply_to_message_id=order.original_message_id if idx == 0 else None
         )
-        if sent:
+        if sent_messages is not None:
             delivered_count += len(batch)
+            if idx == 0 and sent_messages:
+                first_delivered_message_id = sent_messages[0].message_id
 
     # 2. Mark order status as Delivered in DB
     updated_order = await mark_order_delivered(order.id)
@@ -255,26 +281,8 @@ async def deliver_order_by_id(
         except Exception as e:
             logger.error(f"[DELIVERY] Failed to send loader delivery confirmation: {e}")
 
-    # 5. Category A Only Price Workflow in CLIENT GROUP (client_chat_id & original_message_id)
-    order_category = order.category or (CLIENT_GROUPS_CACHE.get(client_chat_id, "A") if client_chat_id else "A")
+    # 5. Category A Only Price Workflow. Ledger replies directly to the delivered image.
     if order_category == "A" and client_chat_id:
-        normal_prices, double_prices = await get_category_a_prices()
-        # Preserve the confirmed 80+80 price when an older persisted catalog lacks it.
-        double_prices.setdefault("80+80", "$1")
-        matched_price = order.price or get_category_a_price(
-            order.package, normal_prices=normal_prices, double_prices=double_prices
-        )
-        price_breakdown = None
-        if order.package and ("+" in order.package or "double cp" in order.package.lower()):
-            package_parts = extract_double_cp_packages(order.package)
-            if package_parts:
-                part_prices = [double_prices.get(part["combination"]) for part in package_parts]
-                if all(part_prices):
-                    from decimal import Decimal
-                    values = [Decimal(str(value).replace("$", "").replace(",", "").strip()) for value in part_prices]
-                    breakdown_total = sum(values, Decimal("0"))
-                    fmt = lambda value: f"{value:.2f}".rstrip("0").rstrip(".")
-                    price_breakdown = " + ".join(fmt(value) for value in values) + f" = {fmt(breakdown_total)}"
         if matched_price and not order.price_msg_id:
             try:
                 ledger = await post_category_a_ledger(
@@ -283,18 +291,15 @@ async def deliver_order_by_id(
                     price_str=matched_price
                 )
                 if ledger:
-                    breakdown_line = f"{price_breakdown}\n\n" if price_breakdown else ""
                     price_text = (
-                        f"💰 Price: ${ledger['now']}\n\n"
-                        f"{breakdown_line}"
-                        f"Before: {ledger['before']}\n"
-                        f"Now: {ledger['now']}\n"
-                        f"Total: {ledger['total']}"
+                        f"Before {ledger['before']}$\\n"
+                        f"Now {ledger['now']}$\\n"
+                        f"Total {ledger['total']}$"
                     )
                     sent_price_msg = await bot.send_message(
                         chat_id=client_chat_id,
                         text=price_text,
-                        reply_to_message_id=order.original_message_id
+                        reply_to_message_id=first_delivered_message_id or order.original_message_id
                     )
                     await update_order_price(order.id, matched_price, price_msg_id=sent_price_msg.message_id)
                     logger.info(
