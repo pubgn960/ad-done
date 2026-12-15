@@ -130,38 +130,31 @@ NON_CP_NUMBER_PREFIX_RE = re.compile(
 )
 
 
-def extract_double_cp_package(text: Optional[str]) -> Optional[Dict[str, Any]]:
-    """
-    Detects Double CP Event combinations (full, comma, k-notation, optional CP suffix, and short forms 2+2/4+4/8+8).
-    Masks emails first so '+' inside emails never matches.
-    Returns dict with 'combination', 'total_cp', and 'formatted', or None if no supported Double CP combination exists.
-    """
+def extract_double_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
+    """Extract every supported Double CP combination from an order message."""
     if not text:
-        return None
-
+        return []
     from keywords import normalize_cp_text
-
     text_no_email = EMAIL_REGEX.sub(" ", text)
     normalized = normalize_cp_text(text_no_email)
-
-    for match in re.finditer(r'(?<![.\-+\d])\b(\d+)\s*\+\s*(\d+)(?:\s*CP)?\b(?![.\-+\d])', normalized, re.IGNORECASE):
+    packages = []
+    pattern = r'(?<![.\-+\d])\b(\d+)\s*\+\s*(\d+)(?:\s*CP)?\b(?![.\-+\d])'
+    for match in re.finditer(pattern, normalized, re.IGNORECASE):
         try:
-            left = int(match.group(1))
-            right = int(match.group(2))
+            left, right = int(match.group(1)), int(match.group(2))
         except ValueError:
             continue
-
         entry = DOUBLE_CP_COMBINATIONS.get((left, right))
         if entry:
             combo, total_cp = entry
-            return {
-                "combination": combo,
-                "total_cp": total_cp,
-                "formatted": f"Double CP: {combo} (Total: {total_cp} CP)",
-            }
+            packages.append({"combination": combo, "total_cp": total_cp, "formatted": f"Double CP: {combo} (Total: {total_cp} CP)"})
+    return packages
 
-    return None
 
+def extract_double_cp_package(text: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Backward-compatible helper returning the first supported Double CP package."""
+    packages = extract_double_cp_packages(text)
+    return packages[0] if packages else None
 
 def extract_normal_cp_package(text: Optional[str]) -> Optional[str]:
     """
@@ -443,14 +436,14 @@ def validate_facebook_order(text: Optional[str]) -> Optional[Dict[str, Any]]:
         return None
 
     # 5. Require supported Double CP or Normal CP package
-    double_cp = extract_double_cp_package(text)
-    if double_cp:
+    double_cps = extract_double_cp_packages(text)
+    if double_cps:
         return {
             "email": account,
-            "package": double_cp["formatted"],
+            "package": " | ".join(item["formatted"] for item in double_cps),
             "order_type": "double_cp",
-            "combination": double_cp["combination"],
-            "total_cp": double_cp["total_cp"],
+            "combinations": [item["combination"] for item in double_cps],
+            "total_cp": sum(item["total_cp"] for item in double_cps),
             "login_method": "Facebook",
         }
 
@@ -482,14 +475,14 @@ def validate_activision_order(text: Optional[str]) -> Optional[Dict[str, Any]]:
     if not email:
         return None
 
-    double_cp = extract_double_cp_package(text)
-    if double_cp:
+    double_cps = extract_double_cp_packages(text)
+    if double_cps:
         return {
             "email": email,
-            "package": double_cp["formatted"],
+            "package": " | ".join(item["formatted"] for item in double_cps),
             "order_type": "double_cp",
-            "combination": double_cp["combination"],
-            "total_cp": double_cp["total_cp"],
+            "combinations": [item["combination"] for item in double_cps],
+            "total_cp": sum(item["total_cp"] for item in double_cps),
             "login_method": "Activision",
         }
 
