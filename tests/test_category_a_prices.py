@@ -32,7 +32,7 @@ from config import (
     CATEGORY_A_NORMAL_CP_PRICES,
     CATEGORY_A_DOUBLE_CP_PRICES,
 )
-from email_parser import get_category_a_price
+from email_parser import get_category_a_price, validate_order_fields
 from delivery import deliver_order_by_id
 from handlers import is_valid_price_string, price_input_text_handler, PRICE_INPUT_SESSION
 from models import Order, Image
@@ -95,6 +95,22 @@ class TestCategoryACPPrices(unittest.TestCase):
         self.assertEqual(get_category_a_price("2k+2k"), "$20.50")
         self.assertEqual(get_category_a_price("800+800"), "$9")
         self.assertEqual(get_category_a_price("400+400"), "$4.75")
+
+    def test_multiple_double_cp_packs_are_detected_and_priced_together(self):
+        message = (
+            "Order#534\\n80+80\\n400+400\\n800+800\\n2000+2000\\n"
+            "Login: activision\\nMail: customer@example.com\\nPass: test"
+        )
+        parsed = validate_order_fields(message)
+        self.assertIsNotNone(parsed)
+        self.assertIn("80+80", parsed["package"])
+        self.assertIn("400+400", parsed["package"])
+        self.assertIn("800+800", parsed["package"])
+        self.assertIn("2000+2000", parsed["package"])
+        self.assertEqual(
+            get_category_a_price(parsed["package"]),
+            "$36.5"
+        )
 
     def test_normal_and_double_cp_strict_separation(self):
         """
