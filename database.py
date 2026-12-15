@@ -859,7 +859,7 @@ async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: 
     from sqlalchemy.dialects.sqlite import insert as sqlite_insert
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-    match = re.search(r"-?\\d+(?:\\.\\d{1,2})?", str(price_str).replace(",", ""))
+    match = re.search(r"-?\d+(?:\.\d{1,2})?", str(price_str).replace(",", ""))
     if not match:
         logger.warning("[LEDGER] Invalid price for Order #%s: %r", order_id, price_str)
         return None
