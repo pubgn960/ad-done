@@ -2113,7 +2113,7 @@ async def getprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if package in double_prices:
             lines.append(f"{package} → {double_prices[package]}")
 
-    await update.effective_message.reply_text("\\n".join(lines), parse_mode="HTML")
+    await update.effective_message.reply_text("\n".join(lines), parse_mode="HTML")
 
 
 async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
