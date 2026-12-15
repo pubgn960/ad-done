@@ -25,7 +25,8 @@ from database import (
     mark_order_delivered,
     delete_orders_by_email,
     update_order_price,
-    post_category_a_ledger
+    post_category_a_ledger,
+    get_category_a_prices
 )
 from models import Order, Image
 from utils import safe_set_message_reaction
@@ -257,7 +258,12 @@ async def deliver_order_by_id(
     # 5. Category A Only Price Workflow in CLIENT GROUP (client_chat_id & original_message_id)
     order_category = order.category or (CLIENT_GROUPS_CACHE.get(client_chat_id, "A") if client_chat_id else "A")
     if order_category == "A" and client_chat_id:
-        matched_price = order.price or get_category_a_price(order.package)
+        normal_prices, double_prices = await get_category_a_prices()
+        # Preserve the confirmed 80+80 price when an older persisted catalog lacks it.
+        double_prices.setdefault("80+80", "$1")
+        matched_price = order.price or get_category_a_price(
+            order.package, normal_prices=normal_prices, double_prices=double_prices
+        )
         if matched_price and not order.price_msg_id:
             try:
                 ledger = await post_category_a_ledger(
