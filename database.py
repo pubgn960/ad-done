@@ -921,10 +921,14 @@ async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: 
             "[LEDGER] Posted Category A Order #%s for Client Group %s: %s + %s = %s",
             order_id, client_chat_id, before, amount, total
         )
+        def money_text(value: Decimal) -> str:
+            rendered = format(value.quantize(Decimal("0.01")), ".2f")
+            return rendered[:-3] if rendered.endswith(".00") else rendered
+
         return {
-            "before": format(before, "f").rstrip("0").rstrip(".") if before else "0",
-            "now": format(amount, "f").rstrip("0").rstrip(".") if amount else "0",
-            "total": format(total, "f").rstrip("0").rstrip(".") if total else "0"
+            "before": money_text(before),
+            "now": money_text(amount),
+            "total": money_text(total)
         }
 
 
