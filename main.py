@@ -65,7 +65,9 @@ from handlers import (
     removedelivery_command,
     resetgroups_command,
     turn_on_command,
-    turn_off_command
+    turn_off_command,
+    updateprice_command,
+    category_a_price_update_text_handler
 )
 
 # Initialize application logging
@@ -124,6 +126,7 @@ async def post_init(application: Application) -> None:
         BotCommand("source", "Set Client Group"),
         BotCommand("delivery", "Set Loader Group"),
         BotCommand("paymentgroup", "Set Payment Review Group"),
+        BotCommand("updateprice", "Update Category A CP Prices"),
         BotCommand("a", "Set Category A"),
         BotCommand("b", "Set Category B"),
         BotCommand("category", "View Group Category"),
@@ -191,6 +194,7 @@ def main() -> None:
     application.add_handler(CommandHandler("source", source_command))
     application.add_handler(CommandHandler("delivery", delivery_command))
     application.add_handler(CommandHandler("paymentgroup", paymentgroup_command))
+    application.add_handler(CommandHandler("updateprice", updateprice_command))
     application.add_handler(CommandHandler(["a", "A"], category_a_command))
     application.add_handler(CommandHandler(["b", "B"], category_b_command))
     application.add_handler(CommandHandler("category", category_check_command))
@@ -233,6 +237,12 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(duplicate_order_callback_handler, pattern="^dup_"))
     application.add_handler(CallbackQueryHandler(category_b_approval_callback_handler, pattern="^catb_"))
     application.add_handler(CallbackQueryHandler(price_callback_handler, pattern="^price_"))
+
+    # Capture Category A bulk price-list replies before other text workflows.
+    application.add_handler(
+        MessageHandler(filters.TEXT & (~filters.COMMAND), category_a_price_update_text_handler),
+        group=-1
+    )
 
     # Register loader_text_wizard_handler and price_input_text_handler
     application.add_handler(
