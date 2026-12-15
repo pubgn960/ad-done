@@ -867,8 +867,6 @@ async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: 
         amount = Decimal(match.group()).quantize(Decimal("0.01"))
     except InvalidOperation:
         return None
-    if amount < 0:
-        return None
 
     async with AsyncSessionLocal() as session:
         async with session.begin():
@@ -918,7 +916,7 @@ async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: 
             await session.flush()
 
         logger.info(
-            "[LEDGER] Posted Category A Order #%s for Client Group %s: %s + %s = %s",
+            "[LEDGER] Posted Category A ledger entry #%s for Client Group %s: %s + (%s) = %s",
             order_id, client_chat_id, before, amount, total
         )
         def money_text(value: Decimal) -> str:
