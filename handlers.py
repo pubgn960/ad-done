@@ -1219,7 +1219,7 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
             except Exception as e:
                 logger.exception("[CLIENT] Failed wrong-password cancellation for Order #%s: %s", order.id, e)
         await safe_set_message_reaction(
-            bot=context.bot, chat_id=chat.id, message_id=message.message_id,
+            bot=context.bot, chat_id=chat.id, message_id=reply_to.message_id,
             emoji="❌", fallback_emoji="⚠️", log_tag="[REACTION]"
         )
         return
@@ -1249,8 +1249,8 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
             except Exception as e:
                 logger.exception("[CLIENT] Failed 2FA notice for Order #%s: %s", order.id, e)
         await safe_set_message_reaction(
-            bot=context.bot, chat_id=chat.id, message_id=message.message_id,
-            emoji="⚠️", fallback_emoji="❌", log_tag="[REACTION]"
+            bot=context.bot, chat_id=chat.id, message_id=reply_to.message_id,
+            emoji="❌", fallback_emoji="⚠️", log_tag="[REACTION]"
         )
         return
 
