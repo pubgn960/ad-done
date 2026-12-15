@@ -182,9 +182,9 @@ async def deliver_order_by_id(
     if order_category == "A" and matched_price:
         display_price = str(matched_price).replace("$", "").strip()
         delivery_caption += (
-            f"\\n\\n📦 Delivered Package"
-            f"\\n\\n✅ {package_label}"
-            f"\\n\\n💰 Price: {display_price}$"
+            f"\n\n📦 Delivered Package"
+            f"\n\n✅ {package_label}"
+            f"\n\n💰 Price: {display_price}$"
         )
 
     # 1. Dispatch image albums to Client Group in batches of max 10 items (grouped by file_type)
@@ -292,8 +292,8 @@ async def deliver_order_by_id(
                 )
                 if ledger:
                     price_text = (
-                        f"Before {ledger['before']}$\\n"
-                        f"Now {ledger['now']}$\\n"
+                        f"Before {ledger['before']}$\n"
+                        f"Now {ledger['now']}$\n"
                         f"Total {ledger['total']}$"
                     )
                     sent_price_msg = await bot.send_message(
