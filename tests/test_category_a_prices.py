@@ -270,7 +270,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(price_calls), 1)
                     kwargs = price_calls[0][1]
                     price_value = expected_price.replace("$", "")
-                    self.assertEqual(kwargs["text"], f"💰 Price: ${price_value}\n\nBefore: 0\nNow: {price_value}\nTotal: {price_value}")
+                    self.assertEqual(kwargs["text"], f"💰 Price: ${price_value}\n\n{price_value} = {price_value}\n\nBefore: 0\nNow: {price_value}\nTotal: {price_value}")
                     self.assertNotIn("reply_markup", kwargs)
                     mock_update_price.assert_called_once_with(302, expected_price, price_msg_id=899)
 
