@@ -2097,6 +2097,25 @@ async def restore_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await update.effective_message.reply_text(f"❌ Database restore failed: {e}")
 
 
+async def getprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Displays the currently saved Category A price catalog."""
+    normal_prices, double_prices = await get_category_a_prices()
+    # Include the confirmed 80+80 price if an older saved catalog predates it.
+    double_prices.setdefault("80+80", "$1")
+
+    lines = ["💰 <b>Current Category A Price List</b>", "", "<b>Normal CP</b>"]
+    for package in sorted(normal_prices, reverse=True):
+        lines.append(f"{package:,} CP → {normal_prices[package]}")
+
+    lines.extend(["", "<b>Double CP</b>"])
+    order = ["8000+8000", "4000+4000", "2000+2000", "800+800", "400+400", "80+80"]
+    for package in order:
+        if package in double_prices:
+            lines.append(f"{package} → {double_prices[package]}")
+
+    await update.effective_message.reply_text("\\n".join(lines), parse_mode="HTML")
+
+
 async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Starts the admin-only Category A bulk price update flow."""
     if not await check_admin_permission(update):
@@ -2113,7 +2132,7 @@ async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE
         "<code>880 9.5</code>\n<code>420 5</code>\n<code>80 1</code>\n\n"
         "<code>Double</code>\n"
         "<code>8000+8000 82.5</code>\n<code>4000+4000 41.5</code>\n"
-        "<code>2000+2000 21</code>\n<code>800+800 9.5</code>\n<code>400+400 5</code>\n\n"
+        "<code>2000+2000 21</code>\n<code>800+800 9.5</code>\n<code>400+400 5</code>\n<code>80+80 1</code>\n\n"
         "⚠️ A valid list replaces the full Category A catalog. Category B is unaffected.",
         parse_mode="HTML"
     )
@@ -2133,7 +2152,7 @@ async def category_a_price_update_text_handler(update: Update, context: ContextT
     normal_prices: Dict[int, str] = {}
     double_prices: Dict[str, str] = {}
     supported_normal = {10800, 5040, 2400, 880, 420, 80}
-    supported_double = {"8000+8000", "4000+4000", "2000+2000", "800+800", "400+400"}
+    supported_double = {"8000+8000", "4000+4000", "2000+2000", "800+800", "400+400", "80+80"}
     errors = []
     for raw_line in (message.text or "").splitlines():
         line = raw_line.strip()
