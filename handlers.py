@@ -1252,6 +1252,26 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
         )
         return
 
+    # No event: cancel order and notify the customer in the original Client Group.
+    if re.search(r"\\bno\\s+event\\b", normalized_loader_text):
+        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
+        if client_chat_id:
+            try:
+                await cancel_order(order.id)
+                await context.bot.send_message(
+                    chat_id=client_chat_id,
+                    text="❌ No event. Order cancelled.",
+                    reply_to_message_id=order.original_message_id
+                )
+                logger.info("[CLIENT] No-event cancellation notice sent for Order #%s.", order.id)
+            except Exception as e:
+                logger.exception("[CLIENT] Failed no-event cancellation for Order #%s: %s", order.id, e)
+        await safe_set_message_reaction(
+            bot=context.bot, chat_id=chat.id, message_id=message.message_id,
+            emoji="❌", fallback_emoji="⚠️", log_tag="[REACTION]"
+        )
+        return
+
     # Wrong Details Workflow: Check if loader reply contains the word 'wrong' (case-insensitive)
     if "wrong" in text_content.lower():
         logger.info(f"[LOADER] Wrong details reported by loader for Order #{order.id}.")
