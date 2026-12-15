@@ -117,6 +117,17 @@ class AuthorizedUser(Base):
         return f"<AuthorizedUser(id={self.id}, user_id={self.telegram_user_id}, role='{self.role}')>"
 
 
+class CategoryAPrice(Base):
+    """Persistent editable Category A CP price catalog (Normal and Double CP)."""
+
+    __tablename__ = "category_a_prices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    package_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    package_key: Mapped[str] = mapped_column(String(50), nullable=False)
+    price: Mapped[str] = mapped_column(String(50), nullable=False)
+
+
 class Order(Base):
     """
     Represents an Order record in the two-group reply-based workflow.
