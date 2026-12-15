@@ -85,7 +85,8 @@ from database import (
     reload_loaders_cache,
     set_bot_active_status,
     get_category_a_prices,
-    replace_category_a_prices
+    replace_category_a_prices,
+    post_category_a_ledger
 )
 from models import Order
 from utils import (
@@ -161,6 +162,62 @@ def is_valid_price_string(text: str) -> bool:
 # ==========================================
 # Two-Group Workflow Message Handlers
 # ==========================================
+
+async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Allow only Super Admins to add Category A ledger amounts using +amount text/captions."""
+    message = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not message or not chat or not user or not is_super_admin(user.id):
+        return
+
+    is_client_group = (
+        chat.id == BOT_SETTINGS.get("source_group_id")
+        or chat.id in CLIENT_GROUPS_CACHE
+    )
+    if not is_client_group or CLIENT_GROUPS_CACHE.get(chat.id, "A") != "A":
+        return
+
+    content = message.caption or message.text or ""
+    matches = re.findall(r"(?<![\\w.])\\+(\\d+(?:\\.\\d{1,2})?)", content)
+    if not matches:
+        return
+
+    amounts = [Decimal(value) for value in matches]
+    amount_total = sum(amounts, Decimal("0.00"))
+    if amount_total <= 0:
+        return
+
+    # Telegram update_id is globally unique for this bot; negative IDs distinguish manual entries.
+    ledger_id = -(int(update.update_id) + 1)
+    result = await post_category_a_ledger(
+        order_id=ledger_id,
+        client_chat_id=chat.id,
+        price_str=str(amount_total)
+    )
+    if not result:
+        logger.warning("[LEDGER] Manual entry was not posted (duplicate or invalid).")
+        return
+
+    def money(value: Decimal) -> str:
+        rendered = format(value.quantize(Decimal("0.01")), ".2f")
+        return rendered[:-3] if rendered.endswith(".00") else rendered
+
+    breakdown = " + ".join(money(value) for value in amounts)
+    ledger_text = (
+        f"💰 Price: ${money(amount_total)}\\n\\n"
+        f"{breakdown} = {money(amount_total)}\\n\\n"
+        f"Before: {result['before']}\\n"
+        f"Now: {result['now']}\\n"
+        f"Total: {result['total']}"
+    )
+    await context.bot.send_message(
+        chat_id=chat.id,
+        text=ledger_text,
+        reply_to_message_id=message.message_id
+    )
+    logger.info("[LEDGER] Super Admin manual entry posted in Client Group %s: %s", chat.id, ledger_text)
+
 
 async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
