@@ -1224,7 +1224,7 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
         return
 
     # 2FA text-only: ask the customer to check the 2FA issue; keep the order pending.
-    if re.search(r"\\b2\\s*fa\\b", normalized_loader_text):
+    if re.search(r"\b2\s*fa\b", normalized_loader_text):
         client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
         is_image = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
         if client_chat_id:
