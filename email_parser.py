@@ -615,7 +615,11 @@ def extract_login_method(text: Optional[str]) -> Optional[str]:
     return None
 
 
-def get_category_a_price(package_or_order: Any) -> Optional[str]:
+def get_category_a_price(
+    package_or_order: Any,
+    normal_prices: Optional[Dict[int, str]] = None,
+    double_prices: Optional[Dict[str, str]] = None
+) -> Optional[str]:
     """
     Identifies the Category A price ($) using either the order's original CP package
     or Double CP combination.
@@ -626,6 +630,9 @@ def get_category_a_price(package_or_order: Any) -> Optional[str]:
     Returns price string with dollar sign (e.g. '$80', '$41', '$20.50', '$9', '$4.75', '$1')
     or None if no matching price exists (enabling manual fallback).
     """
+    normal_prices = normal_prices if normal_prices is not None else CATEGORY_A_NORMAL_CP_PRICES
+    double_prices = double_prices if double_prices is not None else CATEGORY_A_DOUBLE_CP_PRICES
+
     if not package_or_order:
         return None
 
@@ -651,13 +658,13 @@ def get_category_a_price(package_or_order: Any) -> Optional[str]:
         if combo_match:
             combo = combo_match.group(1)
             # Match strictly against Double CP price table:
-            return CATEGORY_A_DOUBLE_CP_PRICES.get(combo)
+            return double_prices.get(combo)
 
         # Fallback to extract_double_cp_package if raw text with shorthands (e.g. "8+8", "4k+4k")
         extracted_double = extract_double_cp_package(text)
         if extracted_double:
             combo = extracted_double["combination"]
-            return CATEGORY_A_DOUBLE_CP_PRICES.get(combo)
+            return double_prices.get(combo)
 
         # Strict rule: Double CP must never fall through to Normal CP or match by total CP
         return None
@@ -668,8 +675,8 @@ def get_category_a_price(package_or_order: Any) -> Optional[str]:
     if match_cp:
         try:
             val = int(match_cp.group(1))
-            if val in CATEGORY_A_NORMAL_CP_PRICES:
-                return CATEGORY_A_NORMAL_CP_PRICES[val]
+            if val in normal_prices:
+                return normal_prices[val]
         except ValueError:
             pass
 
@@ -678,8 +685,8 @@ def get_category_a_price(package_or_order: Any) -> Optional[str]:
     if extracted_normal:
         try:
             val = int(extracted_normal.split()[0])
-            if val in CATEGORY_A_NORMAL_CP_PRICES:
-                return CATEGORY_A_NORMAL_CP_PRICES[val]
+            if val in normal_prices:
+                return normal_prices[val]
         except (ValueError, IndexError):
             pass
 
