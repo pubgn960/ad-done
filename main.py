@@ -23,6 +23,7 @@ from config import Config
 from database import init_db, cleanup_old_records, check_order_timeouts, reload_bot_settings_cache, reload_auth_users_cache, reload_loaders_cache
 from utils import setup_logging
 from handlers import (
+    manual_ledger_entry_handler,
     source_group_handler,
     edited_message_handler,
     delivery_group_handler,
@@ -261,6 +262,15 @@ def main() -> None:
             price_input_text_handler
         ),
         group=0
+    )
+
+    # Super Admin manual ledger entries from +amount text or media captions.
+    application.add_handler(
+        MessageHandler(
+            (filters.TEXT | filters.PHOTO | filters.Document.ALL) & (~filters.COMMAND),
+            manual_ledger_entry_handler
+        ),
+        group=-2
     )
 
     # Register Client Group Handler (Group 1 - Customer Orders)
