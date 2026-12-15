@@ -267,9 +267,9 @@ async def deliver_order_by_id(
                 )
                 if ledger:
                     price_text = (
-                        f"💰 Price: ${ledger['now']}\\n\\n"
-                        f"Before: {ledger['before']}\\n"
-                        f"Now: {ledger['now']}\\n"
+                        f"💰 Price: ${ledger['now']}\n\n"
+                        f"Before: {ledger['before']}\n"
+                        f"Now: {ledger['now']}\n"
                         f"Total: {ledger['total']}"
                     )
                     sent_price_msg = await bot.send_message(
