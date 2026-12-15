@@ -87,7 +87,8 @@ from database import (
     set_bot_active_status,
     get_category_a_prices,
     replace_category_a_prices,
-    post_category_a_ledger
+    post_category_a_ledger,
+    get_client_ledger_balance
 )
 from models import Order
 from utils import (
@@ -163,6 +164,42 @@ def is_valid_price_string(text: str) -> bool:
 # ==========================================
 # Two-Group Workflow Message Handlers
 # ==========================================
+
+
+async def paid_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Reset the current Category A client group's ledger to zero; Super Admin only."""
+    message = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not message or not chat or not user:
+        return
+    if not is_super_admin(user.id):
+        return
+
+    if chat.id not in CLIENT_GROUPS_CACHE or CLIENT_GROUPS_CACHE.get(chat.id) != "A":
+        await message.reply_text("❌ /Paid sirf Category A Client Group mein use ho sakta hai.")
+        return
+
+    current_balance = Decimal(await get_client_ledger_balance(chat.id))
+    adjustment = -current_balance
+    ledger_id = -(int(update.update_id) + 1)
+    result = await post_category_a_ledger(
+        order_id=ledger_id,
+        client_chat_id=chat.id,
+        price_str=str(adjustment)
+    )
+    if not result:
+        await message.reply_text("❌ Ledger reset nahi ho saka. Dobara try karein.")
+        return
+
+    await message.reply_text(
+        "✅ Ledger marked as PAID.\n\n"
+        f"Before: {result['before']}\n"
+        f"Now: {result['now']}\n"
+        f"Total: {result['total']}"
+    )
+    logger.info("[LEDGER] Super Admin marked Client Group %s as PAID; balance reset to zero.", chat.id)
+
 
 async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Allow only Super Admins to add (+) or deduct (-) Category A ledger amounts."""
