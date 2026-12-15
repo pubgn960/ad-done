@@ -207,8 +207,8 @@ async def deliver_order_by_id(
     for idx, batch in enumerate(grouped_batches):
         media_group: List[MediaUnion] = []
         for b_idx, img in enumerate(batch):
-            # Only the FIRST image of the FIRST batch gets the email as caption
-            item_caption = email_for_caption if (idx == 0 and b_idx == 0) else None
+            # First delivered image carries email, package and price details.
+            item_caption = delivery_caption if (idx == 0 and b_idx == 0) else None
 
             if img.file_type == "document":
                 media_group.append(InputMediaDocument(media=img.telegram_file_id, caption=item_caption))
