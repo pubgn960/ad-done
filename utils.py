@@ -110,56 +110,25 @@ async def safe_set_message_reaction(
     fallback_emoji: Optional[str] = None,
     log_tag: str = "[REACTION]"
 ) -> bool:
-    """
-    Safely sets a Telegram reaction emoji on a message.
-    Gracefully handles cases where reactions are disabled in chat or unsupported by API.
-    Never stops the workflow. Logs 'Reaction not supported' on failure.
-    """
+    """Set standard Telegram emoji reactions using typed reaction objects only."""
     if not chat_id or not message_id:
         return False
 
-    # Primary emoji attempt
-    try:
-        await bot.set_message_reaction(
-            chat_id=chat_id,
-            message_id=message_id,
-            reaction=[ReactionTypeEmoji(emoji=emoji)]
-        )
-        return True
-    except Exception as e:
-        logger.debug(f"Reaction '{emoji}' via ReactionTypeEmoji failed: {e}. Trying raw string list...")
+    candidates = [emoji]
+    if fallback_emoji and fallback_emoji != emoji:
+        candidates.append(fallback_emoji)
 
-    try:
-        await bot.set_message_reaction(
-            chat_id=chat_id,
-            message_id=message_id,
-            reaction=[emoji]
-        )
-        return True
-    except Exception as e:
-        logger.warning(f"Reaction not supported: {e}")
-
-    # Fallback emoji attempt if specified
-    if fallback_emoji:
+    for candidate in candidates:
         try:
             await bot.set_message_reaction(
                 chat_id=chat_id,
                 message_id=message_id,
-                reaction=[ReactionTypeEmoji(emoji=fallback_emoji)]
+                reaction=[ReactionTypeEmoji(emoji=candidate)]
             )
+            logger.info("%s Reaction %s applied to message %s in chat %s", log_tag, candidate, message_id, chat_id)
             return True
-        except Exception:
-            pass
-
-        try:
-            await bot.set_message_reaction(
-                chat_id=chat_id,
-                message_id=message_id,
-                reaction=[fallback_emoji]
-            )
-            return True
-        except Exception as e2:
-            logger.warning(f"Reaction not supported: {e2}")
+        except Exception as e:
+            logger.warning("%s Reaction %s failed for message %s in chat %s: %s", log_tag, candidate, message_id, chat_id, e)
 
     return False
 
