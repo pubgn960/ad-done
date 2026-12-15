@@ -11,6 +11,7 @@ import csv
 import shutil
 import hashlib
 import logging
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple, Dict, Any
 from sqlalchemy import select, func, delete, update
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import joinedload
 
 from config import Config
-from models import Base, Order, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice
+from models import Base, Order, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, ClientLedger, LedgerEntry
 
 logger = logging.getLogger(__name__)
 
@@ -847,6 +848,93 @@ async def add_images_to_order(
 
         logger.info(f"Album Completed | Order ID: #{updated_order.id} | Added: {len(file_items)} | Total: {updated_order.image_count}")
         return updated_order, False
+
+
+async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: str) -> Optional[Dict[str, str]]:
+    """
+    Posts a Category A order exactly once to its Client Group ledger.
+    Returns Before/Now/Total as formatted strings, or None if already posted/invalid.
+    """
+    import re
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    match = re.search(r"-?\\d+(?:\\.\\d{1,2})?", str(price_str).replace(",", ""))
+    if not match:
+        logger.warning("[LEDGER] Invalid price for Order #%s: %r", order_id, price_str)
+        return None
+    try:
+        amount = Decimal(match.group()).quantize(Decimal("0.01"))
+    except InvalidOperation:
+        return None
+    if amount < 0:
+        return None
+
+    async with AsyncSessionLocal() as session:
+        async with session.begin():
+            # Create the per-client balance row safely on both supported DB engines.
+            values = {"client_chat_id": client_chat_id, "balance": Decimal("0.00")}
+            dialect = session.bind.dialect.name
+            if dialect == "sqlite":
+                stmt = sqlite_insert(ClientLedger).values(**values).on_conflict_do_nothing(
+                    index_elements=["client_chat_id"]
+                )
+            elif dialect == "postgresql":
+                stmt = pg_insert(ClientLedger).values(**values).on_conflict_do_nothing(
+                    index_elements=["client_chat_id"]
+                )
+            else:
+                existing = await session.get(ClientLedger, client_chat_id)
+                if existing is None:
+                    session.add(ClientLedger(**values))
+                    await session.flush()
+                stmt = None
+            if stmt is not None:
+                await session.execute(stmt)
+
+            account_result = await session.execute(
+                select(ClientLedger).where(
+                    ClientLedger.client_chat_id == client_chat_id
+                ).with_for_update()
+            )
+            account = account_result.scalar_one()
+
+            existing_entry = await session.execute(
+                select(LedgerEntry.id).where(LedgerEntry.order_id == order_id)
+            )
+            if existing_entry.scalar_one_or_none() is not None:
+                return None
+
+            before = Decimal(account.balance or 0).quantize(Decimal("0.01"))
+            total = (before + amount).quantize(Decimal("0.01"))
+            session.add(LedgerEntry(
+                order_id=order_id,
+                client_chat_id=client_chat_id,
+                amount=amount,
+                balance_before=before,
+                balance_after=total
+            ))
+            account.balance = total
+            await session.flush()
+
+        logger.info(
+            "[LEDGER] Posted Category A Order #%s for Client Group %s: %s + %s = %s",
+            order_id, client_chat_id, before, amount, total
+        )
+        return {
+            "before": format(before, "f").rstrip("0").rstrip(".") if before else "0",
+            "now": format(amount, "f").rstrip("0").rstrip(".") if amount else "0",
+            "total": format(total, "f").rstrip("0").rstrip(".") if total else "0"
+        }
+
+
+async def get_client_ledger_balance(client_chat_id: int) -> str:
+    """Returns the current ledger balance for a Client Group."""
+    async with AsyncSessionLocal() as session:
+        account = await session.get(ClientLedger, client_chat_id)
+        balance = Decimal(account.balance or 0) if account else Decimal("0")
+        return format(balance, "f").rstrip("0").rstrip(".") if balance else "0"
+
 
 
 async def mark_order_delivered(order_id: int) -> Optional[Order]:
