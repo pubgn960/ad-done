@@ -31,7 +31,7 @@ from database import (
     get_category_a_prices,
     get_delivery_batch,
     claim_delivery_batch,
-    release_delivery_batch,
+    mark_delivery_batch_needs_review,
     complete_delivery_batch
 )
 from models import Order, Image
@@ -422,7 +422,9 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
         return True
     except Exception:
         logger.exception("[DELIVERY] Package batch #%s failed.", batch_id)
-        await release_delivery_batch(batch_id)
+        # Telegram may already have accepted an earlier media group.
+        # Lock uncertain deliveries for admin review instead of allowing duplicates.
+        await mark_delivery_batch_needs_review(batch_id)
         try:
             await bot.send_message(chat_id=batch.loader_chat_id,
                 text="❌ Delivery could not be completed. Batch remains confirmed; contact admin before retrying.",

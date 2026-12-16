@@ -10,6 +10,7 @@ from database import (
     update_delivery_batch_selection,
     claim_delivery_batch,
     complete_delivery_batch,
+    mark_delivery_batch_needs_review,
 )
 
 
@@ -81,6 +82,16 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await claim_delivery_batch(batch.id))
         self.assertIsNotNone(await update_delivery_batch_selection(batch.id, [packages[0].id], "confirmed"))
         self.assertTrue(await claim_delivery_batch(batch.id))
+
+    async def test_uncertain_delivery_is_locked_for_manual_review(self):
+        order, packages = await self._make_order_with_packages()
+        batch = await create_delivery_batch(order.id, [order.images[0].id], -100222333444, 9031)
+        self.assertIsNotNone(await update_delivery_batch_selection(batch.id, [packages[0].id], "confirmed"))
+        self.assertTrue(await claim_delivery_batch(batch.id))
+        self.assertTrue(await mark_delivery_batch_needs_review(batch.id))
+        self.assertFalse(await claim_delivery_batch(batch.id))
+        refreshed = await get_delivery_batch(batch.id)
+        self.assertEqual(refreshed.state, "needs_review")
 
 
 if __name__ == "__main__":

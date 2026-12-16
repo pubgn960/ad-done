@@ -945,12 +945,22 @@ async def claim_delivery_batch(batch_id: int) -> bool:
 
 
 async def release_delivery_batch(batch_id: int) -> None:
-    """Releases a failed batch back to confirmed state."""
+    """Releases a batch only when no external delivery is known to have occurred."""
     async with AsyncSessionLocal() as session:
         await session.execute(update(DeliveryBatch).where(
             DeliveryBatch.id == batch_id, DeliveryBatch.state == "delivering"
         ).values(state="confirmed"))
         await session.commit()
+
+
+async def mark_delivery_batch_needs_review(batch_id: int) -> bool:
+    """Locks an uncertain Telegram delivery to prevent an automatic duplicate retry."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(update(DeliveryBatch).where(
+            DeliveryBatch.id == batch_id, DeliveryBatch.state == "delivering"
+        ).values(state="needs_review"))
+        await session.commit()
+        return bool(result.rowcount)
 
 
 async def complete_delivery_batch(batch_id: int) -> Optional[Dict[str, Any]]:
