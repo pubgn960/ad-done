@@ -44,6 +44,7 @@ class MockOrderStore:
         package=None,
         status="Pending",
         category="A",
+        package_items=None,
     ):
         order = SimpleNamespace(
             id=self._next_id,
