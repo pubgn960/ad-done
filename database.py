@@ -727,6 +727,7 @@ async def create_order(
         session.add(new_order)
         await session.flush()
 
+        package_rows_count = 0
         if category == "A" and package_items:
             price_result = await session.execute(select(CategoryAPrice))
             price_rows = {
@@ -748,13 +749,14 @@ async def create_order(
                     price=price_rows.get((package_type, package_key)),
                     status="Pending"
                 ))
+                package_rows_count += 1
 
         await session.commit()
         await session.refresh(new_order)
 
         logger.info(
             "New Order | Order ID: #%s | Email: %s | Status: %s | Category: %s | Package rows: %s",
-            new_order.id, email_clean, status, category, len(new_order.packages)
+            new_order.id, email_clean, status, category, package_rows_count
         )
         return new_order
 
