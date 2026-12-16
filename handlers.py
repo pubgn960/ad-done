@@ -539,7 +539,7 @@ async def package_selection_callback_handler(update: Update, context: ContextTyp
         except Exception:
             pass
         return
-    if not query.message or query.message.chat_id != batch.loader_chat_id:
+    if not query.message or query.message.chat.id != batch.loader_chat_id:
         try:
             await query.answer("This selection belongs to another loader chat.", show_alert=True)
         except Exception:
@@ -569,25 +569,17 @@ async def package_selection_callback_handler(update: Update, context: ContextTyp
             await query.edit_message_reply_markup(reply_markup=media_collector._package_selection_keyboard(
                 batch_id, updated.order.packages, []
             ))
-            try:
-                await query.answer("Selection cleared. You can select packages again.")
-            except Exception:
-                pass
         return
     if action == "pkg_confirm":
         if not selected or batch.state != "selecting":
-            try:
-                await query.answer("Select at least one package first.", show_alert=True)
-            except Exception:
-                pass
             return
         updated = await update_delivery_batch_selection(batch_id, selected, "confirmed")
         if updated and query.message:
             names = [p.display_name for p in updated.order.packages if p.id in selected]
             await query.edit_message_text(
-                f"✅ <b>Selection Confirmed — Order #{updated.order_id}</b>\\n\\n"
-                + "\\n".join(f"• {name}" for name in names)
-                + "\\n\\nSelection saved for delivery.",
+                f"✅ <b>Selection Confirmed — Order #{updated.order_id}</b>\n\n"
+                + "\n".join(f"• {name}" for name in names)
+                + "\n\nSelection saved for delivery.",
                 parse_mode="HTML"
             )
         return
