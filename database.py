@@ -722,7 +722,8 @@ async def create_order(
             image_count=0,
             media_group_id=None,
             fingerprint=None,
-            created_at=datetime.now(timezone.utc)
+            created_at=datetime.now(timezone.utc),
+            packages=[]
         )
         session.add(new_order)
         await session.flush()
