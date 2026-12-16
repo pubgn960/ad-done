@@ -19,7 +19,7 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
 
     async def _make_order_with_packages(self):
         order = await create_order(
-            email="package-batch-test@example.com",
+            email="package-batch-" + self.id().replace(".", "-") + "@example.com",
             client_chat_id=-100123456789,
             package="420 CP + 880 CP",
             category="A",
@@ -28,7 +28,7 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
                 {"package_type": "normal", "package_key": "880", "formatted": "880 CP", "total_cp": 880},
             ],
         )
-        updated, duplicate = await add_images_to_order(order.id, [("batch-image-1", "photo")])
+        updated, duplicate = await add_images_to_order(order.id, [("batch-image-" + self.id(), "photo")])
         self.assertFalse(duplicate)
         self.assertIsNotNone(updated)
         refreshed = await get_order_by_id(order.id)
