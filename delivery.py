@@ -351,40 +351,8 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
         return False
     try:
         amount = sum((Decimal(str(p.price).replace("$", "").strip()) for p in packages), Decimal("0.00"))
-        package_lines = "\n".join(f"✅ {p.display_name} — ${p.price.replace('
-    bot: Bot,
-    chat_id: int,
-    email: str,
-    reply_to_message_id: Optional[int] = None
-) -> bool:
-    """Finds pending orders for email and delivers them to target chat (used by /resend)."""
-    email_clean = email.lower().strip()
-    orders = await get_all_orders_by_email(email_clean)
-
-    if not orders:
-        try:
-            await bot.send_message(
-                chat_id=chat_id,
-                text="❌ No orders found for this email.",
-                reply_to_message_id=reply_to_message_id
-            )
-        except Exception:
-            pass
-        return False
-
-    success = False
-    for order in orders:
-        res = await deliver_order_by_id(
-            bot=bot,
-            order_id=order.id,
-            target_delivery_chat_id=chat_id
-        )
-        if res:
-            success = True
-
-    return success
-, '').strip()}" for p in packages)
-        caption = f"{order.email}\n\n📦 Delivered Packages\n{package_lines}\n\n💰 Total: ${amount}"
+        package_lines = "\n".join("✅ " + p.display_name + " — $" + str(p.price).replace("$", "").strip() for p in packages)
+        caption = order.email + "\n\n📦 Delivered Packages\n" + package_lines + "\n\n💰 Total: $" + str(amount)
         grouped, current = [], []
         for img in images:
             if current and (len(current) >= MAX_MEDIA_PER_ALBUM or current[0].file_type != img.file_type):
@@ -398,9 +366,10 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
             media = []
             for pos, img in enumerate(group):
                 cap = caption if idx == 0 and pos == 0 else None
-                media.append(InputMediaDocument(media=img.telegram_file_id, caption=cap)
-                             if img.file_type == "document"
-                             else InputMediaPhoto(media=img.telegram_file_id, caption=cap))
+                if img.file_type == "document":
+                    media.append(InputMediaDocument(media=img.telegram_file_id, caption=cap))
+                else:
+                    media.append(InputMediaPhoto(media=img.telegram_file_id, caption=cap))
             if idx:
                 await asyncio.sleep(1)
             sent = await send_media_group_with_retry(bot=bot, chat_id=order.client_chat_id, media=media,
@@ -409,20 +378,17 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
                 raise RuntimeError("Telegram did not confirm every media group.")
             if idx == 0 and sent:
                 first_message_id = sent[0].message_id
-
         completed = await complete_delivery_batch(batch_id)
         if not completed:
             raise RuntimeError("Could not finalize package delivery status.")
-        ledger = await post_category_a_ledger(
-            order_id=-(1_000_000_000_000 + batch_id),
+        ledger = await post_category_a_ledger(order_id=-(1_000_000_000_000 + batch_id),
             client_chat_id=order.client_chat_id, price_str=str(amount))
         if ledger:
-            ledger_text = (f"Before: {ledger['before']}\nNow: {ledger['now']}\nTotal: {ledger['total']}")
+            ledger_text = "Before: " + ledger["before"] + "\nNow: " + ledger["now"] + "\nTotal: " + ledger["total"]
             await bot.send_message(chat_id=order.client_chat_id, text=ledger_text,
                 reply_to_message_id=first_message_id or order.original_message_id)
         elif amount:
             logger.warning("[LEDGER] Ledger posting missing/already exists for batch #%s", batch_id)
-
         if completed["all_delivered"] and order.original_message_id:
             await safe_set_message_reaction(bot=bot, chat_id=order.client_chat_id,
                 message_id=order.original_message_id, emoji="❤️", fallback_emoji=None, log_tag="[REACTION]")
@@ -430,9 +396,9 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
             message_id=batch.loader_reply_msg_id, emoji="❤️", fallback_emoji=None, log_tag="[REACTION]")
         label = "ALL PACKAGES DELIVERED" if completed["all_delivered"] else "PARTIAL DELIVERY COMPLETED"
         await bot.send_message(chat_id=batch.loader_chat_id,
-            text=(f"✅ <b>{label}</b>\n\n<b>Order:</b> #{order.id}\n"
-                  f"<b>Packages:</b> {', '.join(completed['package_names'])}\n"
-                  f"<b>Images:</b> {completed['image_count']}"),
+            text=("✅ <b>" + label + "</b>\n\n<b>Order:</b> #" + str(order.id) + "\n"
+                  + "<b>Packages:</b> " + ", ".join(completed["package_names"]) + "\n"
+                  + "<b>Images:</b> " + str(completed["image_count"])),
             reply_to_message_id=batch.loader_reply_msg_id, parse_mode="HTML")
         return True
     except Exception:
@@ -445,7 +411,6 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
         except Exception:
             pass
         return False
-
 
 async def deliver_images_for_email(
     bot: Bot,
