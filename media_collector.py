@@ -11,10 +11,10 @@ import asyncio
 import logging
 from collections import OrderedDict
 from typing import Dict, List, Optional, Tuple, Any
-from telegram import Message, Bot
+from telegram import Message, Bot, InlineKeyboardMarkup, InlineKeyboardButton
 
 from config import Config
-from database import add_images_to_order
+from database import add_images_to_order, get_order_by_id, create_delivery_batch
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,53 @@ class UserSessionManager:
 
 
 class MediaGroupCollector:
+    async def _store_media_and_route(self, bot: Bot, order_id: int, loader_chat_id: int,
+                                     loader_reply_msg_id: int, file_items: List[Tuple[str, str]],
+                                     media_group_id: Optional[str], caption_text: Optional[str]) -> None:
+        updated_order, is_dup = await add_images_to_order(order_id=order_id, file_items=file_items, media_group_id=media_group_id)
+        if is_dup:
+            logger.info("[LOADER] Duplicate media ignored for Order #%s", order_id)
+            return
+        if not updated_order:
+            return
+        order = await get_order_by_id(order_id)
+        if order and order.category == "A" and len(order.packages) > 1:
+            new_images = updated_order.images[-len(file_items):]
+            batch = await create_delivery_batch(order_id, [img.id for img in new_images], loader_chat_id, loader_reply_msg_id)
+            keyboard = self._package_selection_keyboard(batch.id, order.packages, [])
+            options = "\\n".join(f"• {pkg.display_name} — {pkg.price or 'Price not set'}"
+                                   for pkg in order.packages if pkg.status != "Delivered")
+            await bot.send_message(
+                chat_id=loader_chat_id,
+                text=(f"📦 <b>Package Selection — Order #{order_id}</b>\\n\\n"
+                      f"Select which package(s) these {len(file_items)} image(s) belong to, "
+                      f"then press Confirm Delivery.\\n\\n{options}"),
+                reply_to_message_id=loader_reply_msg_id, reply_markup=keyboard, parse_mode="HTML"
+            )
+            logger.info("[LOADER] Package selection opened for Order #%s, Batch #%s", order_id, batch.id)
+            return
+        from delivery import deliver_order_by_id
+        await deliver_order_by_id(bot=bot, order_id=order_id, loader_chat_id=loader_chat_id,
+                                  loader_reply_msg_id=loader_reply_msg_id, caption_text=caption_text)
+
+    @staticmethod
+    def _package_selection_keyboard(batch_id: int, packages: List[Any], selected_ids: List[int]) -> InlineKeyboardMarkup:
+        rows = []
+        for package in packages:
+            if package.status == "Delivered":
+                continue
+            selected = package.id in selected_ids
+            rows.append([InlineKeyboardButton(
+                f"{'☑️' if selected else '⬜'} {package.display_name}",
+                callback_data=f"pkg_toggle:{batch_id}:{package.id}"
+            )])
+        rows.append([
+            InlineKeyboardButton("✅ Confirm Delivery", callback_data=f"pkg_confirm:{batch_id}"),
+            InlineKeyboardButton("↩️ Cancel Selection", callback_data=f"pkg_cancel:{batch_id}")
+        ])
+        return InlineKeyboardMarkup(rows)
+
+
     """
     In-memory debouncer and collector for Telegram photo albums and single photo/document messages
     replied to an Order Notification in the Loader/Source Group.
@@ -104,26 +151,8 @@ class MediaGroupCollector:
         # Single Photo / Document (No media group ID)
         if not media_group_id:
             logger.info(f"[LOADER] Album collected (1 {file_type}) for Order #{order_id} (Loader Msg ID: {msg_id})")
-            updated_order, is_dup = await add_images_to_order(
-                order_id=order_id,
-                file_items=[(file_id, file_type)],
-                media_group_id=None
-            )
-
-            if is_dup:
-                logger.info(f"[LOADER] Duplicate Ignored | Single photo upload for Order #{order_id}")
-                return
-
-            if updated_order:
-                # Trigger instant delivery
-                from delivery import deliver_order_by_id
-                await deliver_order_by_id(
-                    bot=bot,
-                    order_id=order_id,
-                    loader_chat_id=loader_chat_id,
-                    loader_reply_msg_id=msg_id,
-                    caption_text=txt
-                )
+            await self._store_media_and_route(bot, order_id, loader_chat_id, msg_id,
+                                              [(file_id, file_type)], None, txt)
             return
 
         # Media Group (Album) - Thread safe buffering
@@ -186,31 +215,13 @@ class MediaGroupCollector:
         file_items = [(it[1], it[2]) for it in items]
         logger.info(f"[LOADER] Album collected ({len(file_items)} images) for Order #{order_id} (Media Group: '{media_group_id}')")
 
-        updated_order, is_dup = await add_images_to_order(
-            order_id=order_id,
-            file_items=file_items,
-            media_group_id=media_group_id
-        )
-
         async with self._lock:
             self._processed_cache[buffer_key] = True
             if len(self._processed_cache) > 1000:
                 self._processed_cache.popitem(last=False)
 
-        if is_dup:
-            logger.info(f"[LOADER] Duplicate Ignored | Media Group '{media_group_id}' for Order #{order_id}")
-            return
-
-        if updated_order:
-            # Trigger automatic delivery to Client Group
-            from delivery import deliver_order_by_id
-            await deliver_order_by_id(
-                bot=bot,
-                order_id=order_id,
-                loader_chat_id=loader_chat_id,
-                loader_reply_msg_id=loader_msg_id,
-                caption_text=combined_caption
-            )
+        await self._store_media_and_route(bot, order_id, loader_chat_id, loader_msg_id,
+                                          file_items, media_group_id, combined_caption)
 
 
 # Singletons

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import joinedload
 
 from config import Config
-from models import Base, Order, OrderPackage, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, ClientLedger, LedgerEntry
+from models import Base, Order, OrderPackage, DeliveryBatch, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, ClientLedger, LedgerEntry
 
 logger = logging.getLogger(__name__)
 
@@ -781,7 +781,7 @@ async def get_order_by_id(order_id: int) -> Optional[Order]:
     async with AsyncSessionLocal() as session:
         stmt = (
             select(Order)
-            .options(joinedload(Order.images))
+            .options(joinedload(Order.images), joinedload(Order.packages))
             .where(Order.id == order_id)
         )
         res = await session.execute(stmt)
@@ -877,6 +877,44 @@ async def add_images_to_order(
 
         logger.info(f"Album Completed | Order ID: #{updated_order.id} | Added: {len(file_items)} | Total: {updated_order.image_count}")
         return updated_order, False
+
+
+
+async def create_delivery_batch(order_id: int, image_ids: List[int], loader_chat_id: int, loader_reply_msg_id: int) -> DeliveryBatch:
+    """Creates a pending package-selection batch for a Category A multi-package order."""
+    async with AsyncSessionLocal() as session:
+        batch = DeliveryBatch(order_id=order_id, image_ids=list(image_ids), selected_package_ids=[],
+                              loader_chat_id=loader_chat_id, loader_reply_msg_id=loader_reply_msg_id, state="selecting")
+        session.add(batch)
+        await session.commit()
+        await session.refresh(batch)
+        return batch
+
+
+async def get_delivery_batch(batch_id: int) -> Optional[DeliveryBatch]:
+    """Gets a delivery batch together with its order and package options."""
+    async with AsyncSessionLocal() as session:
+        stmt = select(DeliveryBatch).options(joinedload(DeliveryBatch.order).joinedload(Order.packages)).where(DeliveryBatch.id == batch_id)
+        result = await session.execute(stmt)
+        return result.unique().scalar_one_or_none()
+
+
+async def update_delivery_batch_selection(batch_id: int, selected_package_ids: List[int], state: str = "selecting") -> Optional[DeliveryBatch]:
+    """Stores only package IDs belonging to this batch's order."""
+    async with AsyncSessionLocal() as session:
+        stmt = select(DeliveryBatch).options(joinedload(DeliveryBatch.order).joinedload(Order.packages)).where(DeliveryBatch.id == batch_id)
+        result = await session.execute(stmt)
+        batch = result.unique().scalar_one_or_none()
+        if not batch or batch.state == "delivered":
+            return None
+        valid_ids = {package.id for package in batch.order.packages}
+        if any(package_id not in valid_ids for package_id in selected_package_ids):
+            return None
+        batch.selected_package_ids = list(dict.fromkeys(selected_package_ids))
+        batch.state = state
+        await session.commit()
+        await session.refresh(batch)
+        return batch
 
 
 async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: str) -> Optional[Dict[str, str]]:

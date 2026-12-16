@@ -7,7 +7,7 @@ Multi Loader Approval System, and Category A Only Price Workflow with prompt & c
 
 from datetime import datetime, timezone
 from typing import List, Optional
-from sqlalchemy import String, Integer, BigInteger, DateTime, ForeignKey, Index, Boolean, Numeric, UniqueConstraint
+from sqlalchemy import String, Integer, BigInteger, DateTime, ForeignKey, Index, Boolean, Numeric, UniqueConstraint, JSON
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -207,6 +207,21 @@ class OrderPackage(Base):
 
     def __repr__(self) -> str:
         return f"<OrderPackage(id={self.id}, order_id={self.order_id}, package='{self.display_name}', status='{self.status}')>"
+
+
+class DeliveryBatch(Base):
+    """A loader media upload awaiting package selection and confirmation."""
+    __tablename__ = "delivery_batches"
+    __table_args__ = (Index("idx_delivery_batches_order_state", "order_id", "state"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    image_ids: Mapped[List[int]] = mapped_column(JSON, nullable=False, default=list)
+    selected_package_ids: Mapped[List[int]] = mapped_column(JSON, nullable=False, default=list)
+    loader_chat_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    loader_reply_msg_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False, default="selecting")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    order: Mapped["Order"] = relationship("Order")
 
 
 class Image(Base):

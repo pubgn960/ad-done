@@ -89,7 +89,9 @@ from database import (
     get_category_a_prices,
     replace_category_a_prices,
     post_category_a_ledger,
-    get_client_ledger_balance
+    get_client_ledger_balance,
+    get_delivery_batch,
+    update_delivery_batch_selection
 )
 from models import Order
 from utils import (
@@ -508,6 +510,81 @@ async def edited_message_handler(update: Update, context: ContextTypes.DEFAULT_T
         logger.info(f"[CLIENT] Sent manual placement notice to customer for edited message {message.message_id}.")
     except Exception as e:
         logger.exception(f"[CLIENT] Failed to send manual placement notice for edited message: {e}")
+
+
+async def package_selection_callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handles package toggles, confirmation, and cancel-selection for Category A media batches."""
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    try:
+        await query.answer()
+    except Exception:
+        logger.exception("[PACKAGE] Failed to answer package selection callback")
+    user = query.from_user
+    if not is_delivery_user(user.id if user else None):
+        try:
+            await query.answer("You are not authorized to select packages.", show_alert=True)
+        except Exception:
+            pass
+        return
+    parts = query.data.split(":")
+    if len(parts) < 2 or not parts[1].isdigit():
+        return
+    action, batch_id = parts[0], int(parts[1])
+    batch = await get_delivery_batch(batch_id)
+    if not batch or not batch.order or batch.order.category != "A":
+        try:
+            await query.edit_message_text("❌ Package selection not found.")
+        except Exception:
+            pass
+        return
+    selected = list(batch.selected_package_ids or [])
+    if action == "pkg_toggle":
+        if len(parts) != 3 or not parts[2].isdigit() or batch.state != "selecting":
+            return
+        package_id = int(parts[2])
+        package = next((item for item in batch.order.packages if item.id == package_id), None)
+        if not package or package.status == "Delivered":
+            return
+        if package_id in selected:
+            selected.remove(package_id)
+        else:
+            selected.append(package_id)
+        updated = await update_delivery_batch_selection(batch_id, selected, "selecting")
+        if updated and query.message:
+            await query.edit_message_reply_markup(reply_markup=media_collector._package_selection_keyboard(
+                batch_id, updated.order.packages, updated.selected_package_ids or []
+            ))
+        return
+    if action == "pkg_cancel":
+        updated = await update_delivery_batch_selection(batch_id, [], "selecting")
+        if updated and query.message:
+            await query.edit_message_reply_markup(reply_markup=media_collector._package_selection_keyboard(
+                batch_id, updated.order.packages, []
+            ))
+            try:
+                await query.answer("Selection cleared. You can select packages again.")
+            except Exception:
+                pass
+        return
+    if action == "pkg_confirm":
+        if not selected or batch.state != "selecting":
+            try:
+                await query.answer("Select at least one package first.", show_alert=True)
+            except Exception:
+                pass
+            return
+        updated = await update_delivery_batch_selection(batch_id, selected, "confirmed")
+        if updated and query.message:
+            names = [p.display_name for p in updated.order.packages if p.id in selected]
+            await query.edit_message_text(
+                f"✅ <b>Selection Confirmed — Order #{updated.order_id}</b>\\n\\n"
+                + "\\n".join(f"• {name}" for name in names)
+                + "\\n\\nSelection saved for delivery.",
+                parse_mode="HTML"
+            )
+        return
 
 
 async def duplicate_order_callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
