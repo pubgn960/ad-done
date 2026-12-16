@@ -910,14 +910,72 @@ async def update_delivery_batch_selection(batch_id: int, selected_package_ids: L
         batch = result.unique().scalar_one_or_none()
         if not batch or batch.state == "delivered":
             return None
-        valid_ids = {package.id for package in batch.order.packages}
-        if any(package_id not in valid_ids for package_id in selected_package_ids):
+        valid_packages = {package.id: package for package in batch.order.packages}
+        selected_package_ids = list(dict.fromkeys(selected_package_ids))
+        if any(pid not in valid_packages or valid_packages[pid].status == "Delivered" for pid in selected_package_ids):
             return None
-        batch.selected_package_ids = list(dict.fromkeys(selected_package_ids))
+        if batch.state != "selecting":
+            return None
+        if state == "confirmed":
+            active = await session.execute(select(DeliveryBatch).where(
+                DeliveryBatch.order_id == batch.order_id, DeliveryBatch.id != batch_id,
+                DeliveryBatch.state.in_(["confirmed", "delivering"])
+            ))
+            reserved = {pid for other in active.scalars().all() for pid in (other.selected_package_ids or [])}
+            if any(pid in reserved for pid in selected_package_ids):
+                return None
+        batch.selected_package_ids = selected_package_ids
         batch.state = state
         await session.commit()
         await session.refresh(batch)
         return batch
+
+
+async def claim_delivery_batch(batch_id: int) -> bool:
+    """Atomically claims a confirmed batch to prevent duplicate callback delivery."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(update(DeliveryBatch).where(
+            DeliveryBatch.id == batch_id, DeliveryBatch.state == "confirmed"
+        ).values(state="delivering"))
+        await session.commit()
+        return bool(result.rowcount)
+
+
+async def release_delivery_batch(batch_id: int) -> None:
+    """Releases a failed batch back to confirmed state."""
+    async with AsyncSessionLocal() as session:
+        await session.execute(update(DeliveryBatch).where(
+            DeliveryBatch.id == batch_id, DeliveryBatch.state == "delivering"
+        ).values(state="confirmed"))
+        await session.commit()
+
+
+async def complete_delivery_batch(batch_id: int) -> Optional[Dict[str, Any]]:
+    """Marks selected packages delivered and completes the order only when all packages are done."""
+    async with AsyncSessionLocal() as session:
+        async with session.begin():
+            result = await session.execute(select(DeliveryBatch).options(
+                joinedload(DeliveryBatch.order).joinedload(Order.packages)
+            ).where(DeliveryBatch.id == batch_id))
+            batch = result.unique().scalar_one_or_none()
+            if not batch or batch.state != "delivering" or not batch.selected_package_ids:
+                return None
+            ids = set(batch.selected_package_ids)
+            selected = [p for p in batch.order.packages if p.id in ids]
+            if len(selected) != len(ids) or any(p.status == "Delivered" for p in selected):
+                return None
+            now = datetime.now(timezone.utc)
+            for package in selected:
+                package.status = "Delivered"
+                package.delivered_at = now
+            all_done = all(p.status == "Delivered" for p in batch.order.packages)
+            batch.order.status = "Delivered" if all_done else "Pending"
+            batch.order.delivered_at = now if all_done else None
+            batch.state = "delivered"
+            amount = sum((Decimal(str(p.price).replace("$", "").strip()) for p in selected), Decimal("0.00"))
+            return {"order_id": batch.order_id, "client_chat_id": batch.order.client_chat_id,
+                    "package_names": [p.display_name for p in selected], "amount": format(amount, "f"),
+                    "all_delivered": all_done, "image_count": len(batch.image_ids or [])}
 
 
 async def post_category_a_ledger(order_id: int, client_chat_id: int, price_str: str) -> Optional[Dict[str, str]]:

@@ -43,7 +43,7 @@ from email_parser import (
     get_category_a_price
 )
 from media_collector import media_collector, user_session_manager
-from delivery import deliver_order_by_id, deliver_images_for_email
+from delivery import deliver_order_by_id, deliver_images_for_email, deliver_confirmed_package_batch
 from database import (
     BOT_SETTINGS,
     AUTH_USERS_CACHE,
@@ -574,12 +574,15 @@ async def package_selection_callback_handler(update: Update, context: ContextTyp
         if not selected or batch.state != "selecting":
             return
         updated = await update_delivery_batch_selection(batch_id, selected, "confirmed")
-        if updated and query.message:
-            names = [p.display_name for p in updated.order.packages if p.id in selected]
+        if not updated:
+            if query.message:
+                await query.message.reply_text("⚠️ A selected package is already delivered or reserved by another batch.")
+            return
+        success = await deliver_confirmed_package_batch(context.bot, batch_id)
+        if query.message:
             await query.edit_message_text(
-                f"✅ <b>Selection Confirmed — Order #{updated.order_id}</b>\n\n"
-                + "\n".join(f"• {name}" for name in names)
-                + "\n\nSelection saved for delivery.",
+                f"✅ <b>Delivery completed — Order #{updated.order_id}</b>" if success
+                else f"⚠️ <b>Delivery not completed — Order #{updated.order_id}</b>\n\nPlease contact admin before retrying.",
                 parse_mode="HTML"
             )
         return
