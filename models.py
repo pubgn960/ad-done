@@ -171,9 +171,42 @@ class Order(Base):
         order_by="Image.position"
     )
 
+    # Category A package-level delivery and price tracking.
+    packages: Mapped[List["OrderPackage"]] = relationship(
+        "OrderPackage",
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="OrderPackage.position"
+    )
+
     def __repr__(self) -> str:
         img_count = len(self.__dict__['images']) if 'images' in self.__dict__ else self.image_count
         return f"<Order(id={self.id}, email='{self.email}', category='{self.category}', price='{self.price}', status='{self.status}', images={img_count})>"
+
+
+class OrderPackage(Base):
+    """One independently priced and deliverable CP package within a Category A order."""
+
+    __tablename__ = "order_packages"
+    __table_args__ = (
+        Index("idx_order_packages_order_status", "order_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    package_type: Mapped[str] = mapped_column(String(20), nullable=False)  # normal / double
+    package_key: Mapped[str] = mapped_column(String(50), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    total_cp: Mapped[int] = mapped_column(Integer, nullable=False)
+    price: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="Pending")  # Pending / Delivered
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    order: Mapped["Order"] = relationship("Order", back_populates="packages")
+
+    def __repr__(self) -> str:
+        return f"<OrderPackage(id={self.id}, order_id={self.order_id}, package='{self.display_name}', status='{self.status}')>"
 
 
 class Image(Base):

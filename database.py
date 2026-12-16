@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import joinedload
 
 from config import Config
-from models import Base, Order, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, ClientLedger, LedgerEntry
+from models import Base, Order, OrderPackage, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, ClientLedger, LedgerEntry
 
 logger = logging.getLogger(__name__)
 
@@ -700,10 +700,12 @@ async def create_order(
     original_message_id: Optional[int] = None,
     package: str = "",
     status: str = "Pending",
-    category: str = "A"
+    category: str = "A",
+    package_items: Optional[List[Dict[str, Any]]] = None
 ) -> Order:
     """
-    Creates a new Order record and returns generated Order object.
+    Creates an Order. Optional package rows are persisted only for Category A,
+    keeping Category B approval/payment workflow unchanged.
     """
     email_clean = email.lower().strip()
     async with AsyncSessionLocal() as session:
@@ -723,10 +725,37 @@ async def create_order(
             created_at=datetime.now(timezone.utc)
         )
         session.add(new_order)
+        await session.flush()
+
+        if category == "A" and package_items:
+            price_result = await session.execute(select(CategoryAPrice))
+            price_rows = {
+                (row.package_type, row.package_key): row.price
+                for row in price_result.scalars().all()
+            }
+            for position, item in enumerate(package_items):
+                package_type = str(item.get("package_type") or "")
+                package_key = str(item.get("package_key") or "")
+                if package_type not in ("normal", "double") or not package_key:
+                    logger.warning("[PACKAGE] Skipping invalid package item on Order #%s: %r", new_order.id, item)
+                    continue
+                new_order.packages.append(OrderPackage(
+                    position=position,
+                    package_type=package_type,
+                    package_key=package_key,
+                    display_name=str(item.get("formatted") or item.get("display_name") or package_key),
+                    total_cp=int(item.get("total_cp") or 0),
+                    price=price_rows.get((package_type, package_key)),
+                    status="Pending"
+                ))
+
         await session.commit()
         await session.refresh(new_order)
 
-        logger.info(f"New Order | Order ID: #{new_order.id} | Email: {email_clean} | Status: {status} | Category: {category}")
+        logger.info(
+            "New Order | Order ID: #%s | Email: %s | Status: %s | Category: %s | Package rows: %s",
+            new_order.id, email_clean, status, category, len(new_order.packages)
+        )
         return new_order
 
 

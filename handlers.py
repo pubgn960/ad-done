@@ -39,6 +39,7 @@ from email_parser import (
     validate_activision_order,
     is_valid_phone_or_username,
     extract_last_email,
+    extract_order_cp_packages,
     get_category_a_price
 )
 from media_collector import media_collector, user_session_manager
@@ -438,7 +439,8 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
             original_message_id=message.message_id,
             package=package_desc,
             status="Pending",
-            category="A"
+            category="A",
+            package_items=validated.get("packages")
         )
 
         loader_group_id = BOT_SETTINGS["delivery_group_id"]
@@ -623,7 +625,8 @@ async def duplicate_order_callback_handler(update: Update, context: ContextTypes
                 original_message_id=original_msg_id,
                 package=package_desc,
                 status="Pending",
-                category="A"
+                category="A",
+                package_items=validated_dup.get("packages") or extract_order_cp_packages(package_desc)
             )
             loader_group_id = BOT_SETTINGS.get("delivery_group_id")
             if loader_group_id and client_chat_id and original_msg_id:
