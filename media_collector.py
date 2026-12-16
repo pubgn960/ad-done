@@ -59,13 +59,13 @@ class MediaGroupCollector:
             new_images = updated_order.images[-len(file_items):]
             batch = await create_delivery_batch(order_id, [img.id for img in new_images], loader_chat_id, loader_reply_msg_id)
             keyboard = self._package_selection_keyboard(batch.id, order.packages, [])
-            options = "\\n".join(f"• {pkg.display_name} — {pkg.price or 'Price not set'}"
+            options = "\n".join(f"• {pkg.display_name} — {pkg.price or 'Price not set'}"
                                    for pkg in order.packages if pkg.status != "Delivered")
             await bot.send_message(
                 chat_id=loader_chat_id,
-                text=(f"📦 <b>Package Selection — Order #{order_id}</b>\\n\\n"
+                text=(f"📦 <b>Package Selection — Order #{order_id}</b>\n\n"
                       f"Select which package(s) these {len(file_items)} image(s) belong to, "
-                      f"then press Confirm Delivery.\\n\\n{options}"),
+                      f"then press Confirm Delivery.\n\n{options}"),
                 reply_to_message_id=loader_reply_msg_id, reply_markup=keyboard, parse_mode="HTML"
             )
             logger.info("[LOADER] Package selection opened for Order #%s, Batch #%s", order_id, batch.id)
