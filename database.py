@@ -897,7 +897,10 @@ async def create_delivery_batch(order_id: int, image_ids: List[int], loader_chat
 async def get_delivery_batch(batch_id: int) -> Optional[DeliveryBatch]:
     """Gets a delivery batch together with its order and package options."""
     async with AsyncSessionLocal() as session:
-        stmt = select(DeliveryBatch).options(joinedload(DeliveryBatch.order).joinedload(Order.packages)).where(DeliveryBatch.id == batch_id)
+        stmt = select(DeliveryBatch).options(
+            joinedload(DeliveryBatch.order).joinedload(Order.packages),
+            joinedload(DeliveryBatch.order).joinedload(Order.images)
+        ).where(DeliveryBatch.id == batch_id)
         result = await session.execute(stmt)
         return result.unique().scalar_one_or_none()
 
