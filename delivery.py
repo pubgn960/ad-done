@@ -372,8 +372,21 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
                     media.append(InputMediaPhoto(media=img.telegram_file_id, caption=cap))
             if idx:
                 await asyncio.sleep(1)
-            sent = await send_media_group_with_retry(bot=bot, chat_id=order.client_chat_id, media=media,
-                reply_to_message_id=order.original_message_id if idx == 0 else None)
+            reply_id = order.original_message_id if idx == 0 else None
+            if len(group) == 1:
+                img = group[0]
+                if img.file_type == "document":
+                    sent_single = await bot.send_document(chat_id=order.client_chat_id,
+                        document=img.telegram_file_id, caption=caption if idx == 0 else None,
+                        reply_to_message_id=reply_id)
+                else:
+                    sent_single = await bot.send_photo(chat_id=order.client_chat_id,
+                        photo=img.telegram_file_id, caption=caption if idx == 0 else None,
+                        reply_to_message_id=reply_id)
+                sent = [sent_single]
+            else:
+                sent = await send_media_group_with_retry(bot=bot, chat_id=order.client_chat_id, media=media,
+                    reply_to_message_id=reply_id)
             if sent is None:
                 raise RuntimeError("Telegram did not confirm every media group.")
             if idx == 0 and sent:
