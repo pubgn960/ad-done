@@ -517,10 +517,6 @@ async def package_selection_callback_handler(update: Update, context: ContextTyp
     query = update.callback_query
     if not query or not query.data:
         return
-    try:
-        await query.answer()
-    except Exception:
-        logger.exception("[PACKAGE] Failed to answer package selection callback")
     user = query.from_user
     if not is_delivery_user(user.id if user else None):
         try:
@@ -528,6 +524,10 @@ async def package_selection_callback_handler(update: Update, context: ContextTyp
         except Exception:
             pass
         return
+    try:
+        await query.answer()
+    except Exception:
+        logger.exception("[PACKAGE] Failed to answer package selection callback")
     parts = query.data.split(":")
     if len(parts) < 2 or not parts[1].isdigit():
         return
@@ -536,6 +536,12 @@ async def package_selection_callback_handler(update: Update, context: ContextTyp
     if not batch or not batch.order or batch.order.category != "A":
         try:
             await query.edit_message_text("❌ Package selection not found.")
+        except Exception:
+            pass
+        return
+    if not query.message or query.message.chat_id != batch.loader_chat_id:
+        try:
+            await query.answer("This selection belongs to another loader chat.", show_alert=True)
         except Exception:
             pass
         return
