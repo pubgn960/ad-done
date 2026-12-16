@@ -6,6 +6,7 @@ from database import (
     add_images_to_order,
     create_delivery_batch,
     get_delivery_batch,
+    get_order_by_id,
     update_delivery_batch_selection,
     claim_delivery_batch,
     complete_delivery_batch,
@@ -30,7 +31,8 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
         updated, duplicate = await add_images_to_order(order.id, [("batch-image-1", "photo")])
         self.assertFalse(duplicate)
         self.assertIsNotNone(updated)
-        return updated, updated.packages
+        refreshed = await get_order_by_id(order.id)
+        return refreshed, refreshed.packages
 
     async def test_partial_then_final_package_delivery(self):
         order, packages = await self._make_order_with_packages()
