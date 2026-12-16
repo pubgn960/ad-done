@@ -394,25 +394,31 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
         completed = await complete_delivery_batch(batch_id)
         if not completed:
             raise RuntimeError("Could not finalize package delivery status.")
-        ledger = await post_category_a_ledger(order_id=-(1_000_000_000_000 + batch_id),
-            client_chat_id=order.client_chat_id, price_str=str(amount))
-        if ledger:
-            ledger_text = "Before: " + ledger["before"] + "\nNow: " + ledger["now"] + "\nTotal: " + ledger["total"]
-            await bot.send_message(chat_id=order.client_chat_id, text=ledger_text,
-                reply_to_message_id=first_message_id or order.original_message_id)
-        elif amount:
-            logger.warning("[LEDGER] Ledger posting missing/already exists for batch #%s", batch_id)
+        try:
+            ledger = await post_category_a_ledger(order_id=-(1_000_000_000_000 + batch_id),
+                client_chat_id=order.client_chat_id, price_str=str(amount))
+            if ledger:
+                ledger_text = "Before: " + ledger["before"] + "\nNow: " + ledger["now"] + "\nTotal: " + ledger["total"]
+                await bot.send_message(chat_id=order.client_chat_id, text=ledger_text,
+                    reply_to_message_id=first_message_id or order.original_message_id)
+            elif amount:
+                logger.warning("[LEDGER] Ledger posting missing/already exists for batch #%s", batch_id)
+        except Exception:
+            logger.exception("[LEDGER] Batch #%s was delivered but ledger notification failed.", batch_id)
         if completed["all_delivered"] and order.original_message_id:
             await safe_set_message_reaction(bot=bot, chat_id=order.client_chat_id,
                 message_id=order.original_message_id, emoji="❤️", fallback_emoji=None, log_tag="[REACTION]")
         await safe_set_message_reaction(bot=bot, chat_id=batch.loader_chat_id,
             message_id=batch.loader_reply_msg_id, emoji="❤️", fallback_emoji=None, log_tag="[REACTION]")
         label = "ALL PACKAGES DELIVERED" if completed["all_delivered"] else "PARTIAL DELIVERY COMPLETED"
-        await bot.send_message(chat_id=batch.loader_chat_id,
-            text=("✅ <b>" + label + "</b>\n\n<b>Order:</b> #" + str(order.id) + "\n"
-                  + "<b>Packages:</b> " + ", ".join(completed["package_names"]) + "\n"
-                  + "<b>Images:</b> " + str(completed["image_count"])),
-            reply_to_message_id=batch.loader_reply_msg_id, parse_mode="HTML")
+        try:
+            await bot.send_message(chat_id=batch.loader_chat_id,
+                text=("✅ <b>" + label + "</b>\n\n<b>Order:</b> #" + str(order.id) + "\n"
+                      + "<b>Packages:</b> " + ", ".join(completed["package_names"]) + "\n"
+                      + "<b>Images:</b> " + str(completed["image_count"])),
+                reply_to_message_id=batch.loader_reply_msg_id, parse_mode="HTML")
+        except Exception:
+            logger.exception("[DELIVERY] Loader completion notice failed for batch #%s", batch_id)
         return True
     except Exception:
         logger.exception("[DELIVERY] Package batch #%s failed.", batch_id)
