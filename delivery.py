@@ -398,7 +398,16 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
             ledger = await post_category_a_ledger(order_id=-(1_000_000_000_000 + batch_id),
                 client_chat_id=order.client_chat_id, price_str=str(amount))
             if ledger:
-                ledger_text = "Before: " + ledger["before"] + "\nNow: " + ledger["now"] + "\nTotal: " + ledger["total"]
+                price_parts = [
+                    format(Decimal(str(p.price).replace("$", "").strip()).normalize(), "f")
+                    for p in packages
+                ]
+                now_expression = "+".join(price_parts) + "=" + ledger["now"]
+                ledger_text = (
+                    "Before: " + ledger["before"]
+                    + "\nNow: " + now_expression
+                    + "\nTotal: " + ledger["total"]
+                )
                 await bot.send_message(chat_id=order.client_chat_id, text=ledger_text,
                     reply_to_message_id=first_message_id or order.original_message_id)
             elif amount:
@@ -427,7 +436,7 @@ async def deliver_confirmed_package_batch(bot: Bot, batch_id: int) -> bool:
         await mark_delivery_batch_needs_review(batch_id)
         try:
             await bot.send_message(chat_id=batch.loader_chat_id,
-                text="❌ Delivery could not be completed. Batch remains confirmed; contact admin before retrying.",
+                text="❌ Delivery status is uncertain. Batch locked for admin review; do not retry to avoid duplicate delivery.",
                 reply_to_message_id=batch.loader_reply_msg_id)
         except Exception:
             pass
