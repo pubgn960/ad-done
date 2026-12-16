@@ -261,7 +261,7 @@ class TestFacebookOrderHandlersE2E(unittest.IsolatedAsyncioTestCase):
 
         created_orders = []
 
-        async def fake_create_order(email, client_chat_id, original_message_id, package, status, category):
+        async def fake_create_order(email, client_chat_id, original_message_id, package, status, category, package_items=None):
             order = Order(
                 id=101,
                 email=email,
