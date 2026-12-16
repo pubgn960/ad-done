@@ -203,6 +203,93 @@ def extract_normal_cp_package(text: Optional[str]) -> Optional[str]:
     return None
 
 
+
+def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
+    """
+    Extract every supported CP package from an order in the order it appears.
+    Keeps repeated package quantities as separate entries and recognizes both
+    normal CP packs and supported Double CP combinations.
+    """
+    if not text:
+        return []
+
+    from keywords import normalize_cp_text
+    from config import Config
+
+    normalized = normalize_cp_text(EMAIL_REGEX.sub(" ", text))
+    found: List[Tuple[int, int, Dict[str, Any]]] = []
+
+    double_pattern = r'(?<![.\\-+\\d])\\b(\\d+)\\s*\\+\\s*(\\d+)(?:\\s*CP)?\\b(?![.\\-+\\d])'
+    double_spans = []
+    for match in re.finditer(double_pattern, normalized, re.IGNORECASE):
+        try:
+            left, right = int(match.group(1)), int(match.group(2))
+        except ValueError:
+            continue
+        entry = DOUBLE_CP_COMBINATIONS.get((left, right))
+        if not entry:
+            continue
+        combo, total_cp = entry
+        double_spans.append((match.start(), match.end()))
+        found.append((match.start(), match.end(), {
+            "package_type": "double",
+            "package_key": combo,
+            "combination": combo,
+            "total_cp": total_cp,
+            "formatted": f"Double CP: {combo} (Total: {total_cp} CP)"
+        }))
+
+    def inside_double(start: int, end: int) -> bool:
+        return any(start < d_end and end > d_start for d_start, d_end in double_spans)
+
+    # Explicit CP-labelled packages.
+    explicit_pattern = r'(?<![.\\-+\\d])\\b(\\d+)\\s*CP\\b(?![.\\-+\\d])'
+    occupied = []
+    for match in re.finditer(explicit_pattern, normalized, re.IGNORECASE):
+        start, end = match.span()
+        if inside_double(start, end):
+            continue
+        try:
+            value = int(match.group(1))
+        except ValueError:
+            continue
+        if value in Config.KNOWN_CP_PACKAGES:
+            occupied.append((start, end))
+            found.append((start, end, {
+                "package_type": "normal",
+                "package_key": str(value),
+                "combination": None,
+                "total_cp": value,
+                "formatted": f"{value} CP"
+            }))
+
+    # Standalone package numbers (same exclusions as the legacy single-pack parser).
+    standalone_pattern = r'(?<![.\\-+\\d])\\b(\\d+)\\b(?![.\\-+\\d])'
+    for match in re.finditer(standalone_pattern, normalized):
+        start, end = match.span()
+        if inside_double(start, end) or any(start < e and end > s for s, e in occupied):
+            continue
+        try:
+            value = int(match.group(1))
+        except ValueError:
+            continue
+        if value not in Config.KNOWN_CP_PACKAGES:
+            continue
+        line_start = normalized.rfind("\\n", 0, start) + 1
+        prefix_on_line = normalized[line_start:start]
+        if NON_CP_NUMBER_PREFIX_RE.search(prefix_on_line):
+            continue
+        found.append((start, end, {
+            "package_type": "normal",
+            "package_key": str(value),
+            "combination": None,
+            "total_cp": value,
+            "formatted": f"{value} CP"
+        }))
+
+    found.sort(key=lambda item: item[0])
+    return [item[2] for item in found]
+
 def extract_valid_cp_package(text: Optional[str]) -> Optional[str]:
     """
     Strictly extracts either a supported Double CP Event combination or a supported normal CODM CP package.
@@ -436,26 +523,21 @@ def validate_facebook_order(text: Optional[str]) -> Optional[Dict[str, Any]]:
     if not account or not is_valid_phone_or_username(account):
         return None
 
-    # 5. Require supported Double CP or Normal CP package
-    double_cps = extract_double_cp_packages(text)
-    if double_cps:
+    # 5. Require one or more supported CP packages.
+    package_items = extract_order_cp_packages(text)
+    if package_items:
+        all_double = all(item["package_type"] == "double" for item in package_items)
+        all_normal = all(item["package_type"] == "normal" for item in package_items)
+        order_type = "double_cp" if all_double else ("normal_cp" if all_normal and len(package_items) == 1 else "multi_cp")
+        combinations = [item["combination"] for item in package_items if item["combination"]]
         return {
             "email": account,
-            "package": " | ".join(item["formatted"] for item in double_cps),
-            "order_type": "double_cp",
-            "combinations": [item["combination"] for item in double_cps],
-            "total_cp": sum(item["total_cp"] for item in double_cps),
-            "login_method": "Facebook",
-        }
-
-    normal_cp = extract_normal_cp_package(text)
-    if normal_cp:
-        return {
-            "email": account,
-            "package": normal_cp,
-            "order_type": "normal_cp",
-            "combination": None,
-            "total_cp": int(normal_cp.split()[0]),
+            "package": " | ".join(item["formatted"] for item in package_items),
+            "order_type": order_type,
+            "packages": package_items,
+            "combinations": combinations,
+            "combination": combinations[0] if len(combinations) == 1 else None,
+            "total_cp": sum(item["total_cp"] for item in package_items),
             "login_method": "Facebook",
         }
 
@@ -476,25 +558,20 @@ def validate_activision_order(text: Optional[str]) -> Optional[Dict[str, Any]]:
     if not email:
         return None
 
-    double_cps = extract_double_cp_packages(text)
-    if double_cps:
+    package_items = extract_order_cp_packages(text)
+    if package_items:
+        all_double = all(item["package_type"] == "double" for item in package_items)
+        all_normal = all(item["package_type"] == "normal" for item in package_items)
+        order_type = "double_cp" if all_double else ("normal_cp" if all_normal and len(package_items) == 1 else "multi_cp")
+        combinations = [item["combination"] for item in package_items if item["combination"]]
         return {
             "email": email,
-            "package": " | ".join(item["formatted"] for item in double_cps),
-            "order_type": "double_cp",
-            "combinations": [item["combination"] for item in double_cps],
-            "total_cp": sum(item["total_cp"] for item in double_cps),
-            "login_method": "Activision",
-        }
-
-    normal_cp = extract_normal_cp_package(text)
-    if normal_cp:
-        return {
-            "email": email,
-            "package": normal_cp,
-            "order_type": "normal_cp",
-            "combination": None,
-            "total_cp": int(normal_cp.split()[0]),
+            "package": " | ".join(item["formatted"] for item in package_items),
+            "order_type": order_type,
+            "packages": package_items,
+            "combinations": combinations,
+            "combination": combinations[0] if len(combinations) == 1 else None,
+            "total_cp": sum(item["total_cp"] for item in package_items),
             "login_method": "Activision",
         }
 
