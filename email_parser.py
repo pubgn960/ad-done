@@ -219,7 +219,7 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
     normalized = normalize_cp_text(EMAIL_REGEX.sub(" ", text))
     found: List[Tuple[int, int, Dict[str, Any]]] = []
 
-    double_pattern = r'(?<![.\\-+\\d])\\b(\\d+)\\s*\\+\\s*(\\d+)(?:\\s*CP)?\\b(?![.\\-+\\d])'
+    double_pattern = r'(?<![.\-+\d])\b(\d+)\s*\+\s*(\d+)(?:\s*CP)?\b(?![.\-+\d])'
     double_spans = []
     for match in re.finditer(double_pattern, normalized, re.IGNORECASE):
         try:
@@ -243,7 +243,7 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
         return any(start < d_end and end > d_start for d_start, d_end in double_spans)
 
     # Explicit CP-labelled packages.
-    explicit_pattern = r'(?<![.\\-+\\d])\\b(\\d+)\\s*CP\\b(?![.\\-+\\d])'
+    explicit_pattern = r'(?<![.\-+\d])\b(\d+)\s*CP\b(?![.\-+\d])'
     occupied = []
     for match in re.finditer(explicit_pattern, normalized, re.IGNORECASE):
         start, end = match.span()
@@ -264,7 +264,7 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
             }))
 
     # Standalone package numbers (same exclusions as the legacy single-pack parser).
-    standalone_pattern = r'(?<![.\\-+\\d])\\b(\\d+)\\b(?![.\\-+\\d])'
+    standalone_pattern = r'(?<![.\-+\d])\b(\d+)\b(?![.\-+\d])'
     for match in re.finditer(standalone_pattern, normalized):
         start, end = match.span()
         if inside_double(start, end) or any(start < e and end > s for s, e in occupied):
@@ -275,7 +275,7 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
             continue
         if value not in Config.KNOWN_CP_PACKAGES:
             continue
-        line_start = normalized.rfind("\\n", 0, start) + 1
+        line_start = normalized.rfind("\n", 0, start) + 1
         prefix_on_line = normalized[line_start:start]
         if NON_CP_NUMBER_PREFIX_RE.search(prefix_on_line):
             continue
