@@ -1303,6 +1303,11 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
             bot=context.bot, chat_id=chat.id, message_id=reply_to.message_id,
             emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
         )
+        if client_chat_id and order.original_message_id:
+            await safe_set_message_reaction(
+                bot=context.bot, chat_id=client_chat_id, message_id=order.original_message_id,
+                emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
+            )
         return
 
     # 2FA text-only: ask the customer to check the 2FA issue; keep the order pending.
@@ -1333,6 +1338,11 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
             bot=context.bot, chat_id=chat.id, message_id=reply_to.message_id,
             emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
         )
+        if client_chat_id and order.original_message_id:
+            await safe_set_message_reaction(
+                bot=context.bot, chat_id=client_chat_id, message_id=order.original_message_id,
+                emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
+            )
         return
 
     # No event: cancel order and notify the customer in the original Client Group.
@@ -1354,6 +1364,11 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
             bot=context.bot, chat_id=chat.id, message_id=message.message_id,
             emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
         )
+        if client_chat_id and order.original_message_id:
+            await safe_set_message_reaction(
+                bot=context.bot, chat_id=client_chat_id, message_id=order.original_message_id,
+                emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
+            )
         return
 
     # Wrong Details Workflow: Check if loader reply contains the word 'wrong' (case-insensitive)
