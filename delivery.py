@@ -134,7 +134,7 @@ async def deliver_order_by_id(
             try:
                 await bot.send_message(
                     chat_id=loader_chat_id,
-                    text=f"❌ Order #{order_id} has been cancelled.",
+                    text=f"❌ Order #{order_id} is already cancelled. Cannot deliver.",
                     reply_to_message_id=loader_reply_msg_id
                 )
             except Exception:

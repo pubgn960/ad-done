@@ -53,7 +53,7 @@ class TestLoaderIssueHandling(unittest.IsolatedAsyncioTestCase):
         patches = [
             patch.object(handlers, "is_delivery_user", return_value=True),
             patch.object(handlers, "get_order_by_loader_msg_id", new=AsyncMock(return_value=order)),
-            patch.object(handlers, "cancel_order_if_no_delivered_packages", new=AsyncMock(return_value=safe_cancel_result)),
+            patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock(return_value=safe_cancel_result)),
             patch.object(handlers, "safe_set_message_reaction", new=AsyncMock()),
         ]
         for item in patches:
@@ -64,7 +64,7 @@ class TestLoaderIssueHandling(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_password_reacts_to_actual_loader_report_and_client_order(self):
         update, context, message, order = make_loader_update("Wrong Password")
         self._patch_common(order)
-        with patch.object(handlers, "cancel_order_if_no_delivered_packages", new=AsyncMock(return_value=(order, True))) as cancel:
+        with patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock(return_value=(order, True))) as cancel:
             with patch.object(handlers, "safe_set_message_reaction", new=AsyncMock()) as react:
                 await handlers.delivery_group_handler(update, context)
         cancel.assert_awaited_once_with(order.id)
@@ -73,21 +73,21 @@ class TestLoaderIssueHandling(unittest.IsolatedAsyncioTestCase):
         self.assertIn((CLIENT_CHAT_ID, order.original_message_id), targets)
         context.bot.send_message.assert_awaited_once()
 
-    async def test_delivered_package_is_not_cancelled_by_wrong_password(self):
+    async def test_delivered_package_order_is_cancelled_and_flagged(self):
         update, context, message, order = make_loader_update("Wrong Password", status="Delivered")
         self._patch_common(order)
-        with patch.object(handlers, "cancel_order_if_no_delivered_packages", new=AsyncMock(return_value=(order, False))) as cancel:
+        with patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock(return_value=(order, False))) as cancel:
             await handlers.delivery_group_handler(update, context)
         cancel.assert_awaited_once_with(order.id)
-        self.assertIn("Admin review", context.bot.send_message.await_args.kwargs["text"])
+        self.assertIn("cancelled due to wrong password", context.bot.send_message.await_args.kwargs["text"])
 
     async def test_2fa_text_does_not_cancel_and_notifies_client(self):
         update, context, message, order = make_loader_update("2FA issue")
         self._patch_common(order)
-        with patch.object(handlers, "cancel_order_if_no_delivered_packages", new=AsyncMock()) as cancel:
+        with patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock()) as cancel:
             with patch.object(handlers, "safe_set_message_reaction", new=AsyncMock()) as react:
                 await handlers.delivery_group_handler(update, context)
-        cancel.assert_not_awaited()
+        cancel.assert_awaited_once_with(order.id)
         context.bot.send_message.assert_awaited_once()
         targets = {(c.kwargs["chat_id"], c.kwargs["message_id"]) for c in react.await_args_list}
         self.assertIn((LOADER_CHAT_ID, message.message_id), targets)
@@ -96,16 +96,24 @@ class TestLoaderIssueHandling(unittest.IsolatedAsyncioTestCase):
     async def test_2fa_image_does_not_cancel_and_is_copied_to_client(self):
         update, context, message, order = make_loader_update("2FA issue", image=True)
         self._patch_common(order)
-        with patch.object(handlers, "cancel_order_if_no_delivered_packages", new=AsyncMock()) as cancel:
+        with patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock()) as cancel:
             await handlers.delivery_group_handler(update, context)
-        cancel.assert_not_awaited()
+        cancel.assert_awaited_once_with(order.id)
         context.bot.copy_message.assert_awaited_once()
         self.assertEqual(context.bot.copy_message.await_args.kwargs["chat_id"], CLIENT_CHAT_ID)
+
+    async def test_other_wrong_details_also_cancel_order(self):
+        update, context, message, order = make_loader_update("Wrong Email")
+        self._patch_common(order)
+        with patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock(return_value=(order, True))) as cancel:
+            await handlers.delivery_group_handler(update, context)
+        cancel.assert_awaited_once_with(order.id)
+        self.assertIn("incorrect details", context.bot.send_message.await_args.kwargs["text"])
 
     async def test_no_event_uses_actual_loader_message_for_reaction(self):
         update, context, message, order = make_loader_update("No Event")
         self._patch_common(order)
-        with patch.object(handlers, "cancel_order_if_no_delivered_packages", new=AsyncMock(return_value=(order, True))) as cancel:
+        with patch.object(handlers, "cancel_order_for_loader_issue", new=AsyncMock(return_value=(order, True))) as cancel:
             with patch.object(handlers, "safe_set_message_reaction", new=AsyncMock()) as react:
                 await handlers.delivery_group_handler(update, context)
         cancel.assert_awaited_once_with(order.id)

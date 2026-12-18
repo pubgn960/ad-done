@@ -911,7 +911,7 @@ async def update_delivery_batch_selection(batch_id: int, selected_package_ids: L
         stmt = select(DeliveryBatch).options(joinedload(DeliveryBatch.order).joinedload(Order.packages)).where(DeliveryBatch.id == batch_id)
         result = await session.execute(stmt)
         batch = result.unique().scalar_one_or_none()
-        if not batch or batch.state == "delivered":
+        if not batch or batch.state != "selecting" or batch.order.status == "Cancelled":
             return None
         valid_packages = {package.id: package for package in batch.order.packages}
         selected_package_ids = list(dict.fromkeys(selected_package_ids))
@@ -938,7 +938,8 @@ async def claim_delivery_batch(batch_id: int) -> bool:
     """Atomically claims a confirmed batch to prevent duplicate callback delivery."""
     async with AsyncSessionLocal() as session:
         result = await session.execute(update(DeliveryBatch).where(
-            DeliveryBatch.id == batch_id, DeliveryBatch.state == "confirmed"
+            DeliveryBatch.id == batch_id, DeliveryBatch.state == "confirmed",
+            DeliveryBatch.order.has(Order.status != "Cancelled")
         ).values(state="delivering"))
         await session.commit()
         return bool(result.rowcount)
@@ -971,7 +972,7 @@ async def complete_delivery_batch(batch_id: int) -> Optional[Dict[str, Any]]:
                 joinedload(DeliveryBatch.order).joinedload(Order.packages)
             ).where(DeliveryBatch.id == batch_id))
             batch = result.unique().scalar_one_or_none()
-            if not batch or batch.state != "delivering" or not batch.selected_package_ids:
+            if not batch or batch.state != "delivering" or batch.order.status == "Cancelled" or not batch.selected_package_ids:
                 return None
             ids = set(batch.selected_package_ids)
             selected = [p for p in batch.order.packages if p.id in ids]
@@ -1103,26 +1104,31 @@ async def mark_order_delivered(order_id: int) -> Optional[Order]:
         return order
 
 
-async def cancel_order_if_no_delivered_packages(order_id: int) -> Tuple[Optional[Order], bool]:
-    """Cancel only when neither the order nor any package has already been delivered."""
+async def cancel_order_for_loader_issue(order_id: int) -> Tuple[Optional[Order], bool]:
+    """Cancel an order and block all outstanding package deliveries after a loader issue."""
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            stmt = select(Order).options(
-                joinedload(Order.packages)
-            ).where(Order.id == order_id).with_for_update()
-            result = await session.execute(stmt)
+            result = await session.execute(
+                select(Order).options(joinedload(Order.packages))
+                .where(Order.id == order_id).with_for_update()
+            )
             order = result.unique().scalar_one_or_none()
             if not order:
                 return None, False
             if order.status == "Cancelled":
                 return order, True
-            if order.status in ("Delivered", "Expired") or any(
-                package.status == "Delivered" for package in order.packages
-            ):
-                return order, False
             order.status = "Cancelled"
             order.delivered_at = None
-            logger.info("Cancelled undelivered Order | Order ID: #%s", order_id)
+            for package in order.packages:
+                if package.status != "Delivered":
+                    package.status = "Cancelled"
+                    package.delivered_at = None
+            await session.execute(
+                update(DeliveryBatch)
+                .where(DeliveryBatch.order_id == order_id, DeliveryBatch.state != "delivered")
+                .values(state="cancelled")
+            )
+            logger.info("Loader issue cancelled Order #%s; outstanding packages and batches blocked.", order_id)
             return order, True
 
 

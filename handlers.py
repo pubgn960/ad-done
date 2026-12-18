@@ -73,7 +73,7 @@ from database import (
     get_all_orders_by_email,
     delete_orders_by_email,
     cancel_order,
-    cancel_order_if_no_delivered_packages,
+    cancel_order_for_loader_issue,
     get_detailed_stats,
     export_orders_to_csv,
     get_db_file_path,
@@ -1299,98 +1299,47 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
                 emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
             )
 
-    # Wrong password: do not reverse a completed or partially delivered order.
-    if "wrong password" in normalized_loader_text or "password wrong" in normalized_loader_text:
-        _, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+    # All loader issue reports cancel the order and block future delivery.
+    async def cancel_and_notify_client(reason: str, copy_issue_image: bool = False) -> None:
+        await cancel_order_for_loader_issue(order.id)
         if client_chat_id and original_message_id:
             try:
-                notice = (
-                    "❌ Order has been cancelled due to wrong password."
-                    if cancelled else
-                    "⚠️ Wrong password reported, but this order (or one of its packages) is already delivered/closed. Admin review is required; delivered status was not changed."
-                )
-                await context.bot.send_message(
-                    chat_id=client_chat_id, text=notice,
-                    reply_to_message_id=original_message_id
-                )
-                await message.reply_text("✅ Client has been informed.")
-            except Exception:
-                logger.exception("[CLIENT] Wrong-password notice failed for Order #%s", order.id)
-        await react_to_loader_and_client()
-        return
-
-    # 2FA: text and image reports follow the same rule; an image never auto-cancels.
-    if re.search(r"\b2\s*fa\b", normalized_loader_text):
-        if client_chat_id and original_message_id:
-            try:
-                is_image = bool(message.photo or (
-                    message.document and (message.document.mime_type or "").startswith("image/")
-                ))
-                if is_image:
+                if copy_issue_image:
                     await context.bot.copy_message(
                         chat_id=client_chat_id, from_chat_id=chat.id,
                         message_id=message.message_id,
-                        caption="⚠️ 2FA issue. Please check/correct the 2FA details."
+                        caption=f"❌ Order cancelled due to {reason}. Please send a new order if you still need this service."
                     )
                 else:
                     await context.bot.send_message(
                         chat_id=client_chat_id,
-                        text="⚠️ Please check and correct the 2FA details.",
+                        text=f"❌ Order cancelled due to {reason}. If you still need this service, please send a new order.",
                         reply_to_message_id=original_message_id
                     )
-                await message.reply_text("✅ Client has been informed.")
-                logger.info("[CLIENT] 2FA notice sent for Order #%s (image=%s).", order.id, is_image)
+                await message.reply_text("✅ Client informed. Order cancelled; further delivery attempts will be blocked.")
             except Exception:
-                logger.exception("[CLIENT] 2FA notice failed for Order #%s", order.id)
+                logger.exception("[CLIENT] Cancellation notice failed for Order #%s", order.id)
+
+    if "wrong password" in normalized_loader_text or "password wrong" in normalized_loader_text:
+        await cancel_and_notify_client("wrong password")
         await react_to_loader_and_client()
         return
 
-    # No event: apply the same protection against cancelling delivered packages.
+    if re.search(r"\b2\s*fa\b", normalized_loader_text):
+        is_image = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
+        await cancel_and_notify_client("2FA issue", copy_issue_image=is_image)
+        await react_to_loader_and_client()
+        return
+
     if re.search(r"\bno\s+event\b", normalized_loader_text):
-        _, cancelled = await cancel_order_if_no_delivered_packages(order.id)
-        if client_chat_id and original_message_id:
-            try:
-                notice = (
-                    "❌ No event. Order cancelled."
-                    if cancelled else
-                    "⚠️ No event reported, but this order (or one of its packages) is already delivered/closed. Admin review is required; delivered status was not changed."
-                )
-                await context.bot.send_message(
-                    chat_id=client_chat_id, text=notice,
-                    reply_to_message_id=original_message_id
-                )
-                await message.reply_text("✅ Client has been informed.")
-            except Exception:
-                logger.exception("[CLIENT] No-event notice failed for Order #%s", order.id)
+        await cancel_and_notify_client("no event")
         await react_to_loader_and_client()
         return
 
-    # Wrong Details Workflow: Check if loader reply contains the word 'wrong' (case-insensitive)
-    if "wrong" in text_content.lower():
-        logger.info(f"[LOADER] Wrong details reported by loader for Order #{order.id}.")
-        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
-        if client_chat_id and order.original_message_id:
-            try:
-                await context.bot.send_message(
-                    chat_id=client_chat_id,
-                    text="❌ Please check and correct your details, then send them again.",
-                    reply_to_message_id=order.original_message_id
-                )
-                logger.info(f"[CLIENT] Wrong details notice sent to Client Group for Order #{order.id}.")
-            except Exception as e:
-                logger.exception(f"[CLIENT] Failed to send wrong details notice for Order #{order.id}: {e}")
-
-        # React to loader message with ❌ (fallback ⚠️)
-        await safe_set_message_reaction(
-            bot=context.bot,
-            chat_id=chat.id,
-            message_id=message.message_id,
-            emoji="❌",
-            fallback_emoji="⚠️",
-            log_tag="[REACTION]"
-        )
-
-        # Do NOT deliver images, keep order Pending, do NOT delete anything
+    # Other loader "wrong" reports follow the same cancel-and-reorder rule.
+    if "wrong" in normalized_loader_text:
+        await cancel_and_notify_client("incorrect details")
+        await react_to_loader_and_client()
         return
 
     is_media = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))

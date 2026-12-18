@@ -13,6 +13,7 @@ from database import (
     claim_delivery_batch,
     complete_delivery_batch,
     mark_delivery_batch_needs_review,
+    cancel_order_for_loader_issue,
 )
 from models import OrderPackage
 
@@ -102,6 +103,19 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
         refreshed, cancelled = await cancel_order_if_no_delivered_packages(order.id)
         self.assertTrue(cancelled)
         self.assertEqual(refreshed.status, "Cancelled")
+
+    async def test_loader_issue_cancels_order_and_blocks_open_batches(self):
+        order, packages = await self._make_order_with_packages()
+        batch = await create_delivery_batch(order.id, [order.images[0].id], -100222333444, 9041)
+        confirmed = await update_delivery_batch_selection(batch.id, [packages[0].id], "confirmed")
+        self.assertIsNotNone(confirmed)
+        cancelled_order, cancelled = await cancel_order_for_loader_issue(order.id)
+        self.assertTrue(cancelled)
+        self.assertEqual(cancelled_order.status, "Cancelled")
+        self.assertFalse(await claim_delivery_batch(batch.id))
+        self.assertIsNone(await update_delivery_batch_selection(batch.id, [packages[0].id], "confirmed"))
+        refreshed = await get_delivery_batch(batch.id)
+        self.assertEqual(refreshed.state, "cancelled")
 
     async def test_uncertain_delivery_is_locked_for_manual_review(self):
         order, packages = await self._make_order_with_packages()
