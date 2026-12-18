@@ -1269,10 +1269,10 @@ async def client_cancel_callback_handler(update: Update, context: ContextTypes.D
     query = update.callback_query
     if not query:
         return
-    await query.answer()
     if not is_delivery_user(query.from_user.id):
         await query.answer("⛔ You are not authorized to decide this order.", show_alert=True)
         return
+    await query.answer()
 
     action, order_id_text = query.data.split(":", 1)
     order_id = int(order_id_text)
