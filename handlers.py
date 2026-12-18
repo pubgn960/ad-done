@@ -120,6 +120,9 @@ CATEGORY_A_PRICE_UPDATE_SESSION: Dict[int, bool] = {}
 # Cache for deduplicating status warning reply messages per media group (album)
 WARNED_MEDIA_GROUPS: Dict[str, bool] = {}
 
+# Resolve non-reply Category A media albums by the unique pending order email.
+LOADER_MEDIA_ORDER_CACHE: Dict[str, int] = {}
+
 # Last seen text/caption of Client Group messages: "chat_id:message_id" -> text (bounded)
 SEEN_MESSAGE_TEXT: Dict[str, str] = {}
 
@@ -1372,25 +1375,59 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
         return
 
     reply_to = message.reply_to_message
+    text_content = message.text or message.caption or ""
+    is_media = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
+    order = None
 
-    # Rule 1: Message MUST be a reply - Silent Ignore without error messages in chat
-    if not reply_to:
+    if reply_to:
+        # Preferred and safest route: reply directly to the bot's forwarded order card.
+        order = await get_order_by_loader_msg_id(reply_to.message_id)
+        if not order:
+            reply_text = reply_to.text or reply_to.caption or ""
+            order_id_from_text = extract_order_id(reply_text)
+            if order_id_from_text:
+                order = await get_order_by_id(order_id_from_text)
+        if not order:
+            logger.info("[LOADER] Ignored reply that does not match any active order.")
+            return
+    elif is_media:
+        # Category A compatibility: some loaders send the delivery album with the
+        # customer email as caption instead of replying to the forwarded order card.
+        # Resolve only when exactly one pending Category A order for this loader group
+        # matches the caption email. Cache the album match for caption-less album items.
+        album_key = f"{chat.id}:{message.media_group_id}" if message.media_group_id else None
+        cached_order_id = LOADER_MEDIA_ORDER_CACHE.get(album_key) if album_key else None
+        if cached_order_id:
+            order = await get_order_by_id(cached_order_id)
+        else:
+            email = extract_last_email(text_content)
+            if not email:
+                logger.info("[LOADER] Ignored non-reply media without a customer email caption.")
+                return
+            matching_orders = await get_all_orders_by_email(email)
+            eligible = [
+                candidate for candidate in matching_orders
+                if candidate.category == "A"
+                and candidate.status == "Pending"
+                and candidate.loader_group_id == chat.id
+            ]
+            if len(eligible) != 1:
+                logger.warning(
+                    "[LOADER] Non-reply Category A media not routed: email matched %s pending orders in loader group %s.",
+                    len(eligible), chat.id
+                )
+                return
+            order = eligible[0]
+            if album_key:
+                if len(LOADER_MEDIA_ORDER_CACHE) >= 500:
+                    LOADER_MEDIA_ORDER_CACHE.pop(next(iter(LOADER_MEDIA_ORDER_CACHE)), None)
+                LOADER_MEDIA_ORDER_CACHE[album_key] = order.id
+    else:
         logger.info("[LOADER] Ignored non-reply message.")
         return
 
-    text_content = message.text or message.caption or ""
-
-    # Rule 2: Identify order from database using replied message ID or text Order ID
-    order = await get_order_by_loader_msg_id(reply_to.message_id)
     if not order:
-        reply_text = reply_to.text or reply_to.caption or ""
-        order_id_from_text = extract_order_id(reply_text)
-        if order_id_from_text:
-            order = await get_order_by_id(order_id_from_text)
-
-    # Silent Ignore if reply does not match any valid order in DB
-    if not order:
-        logger.info("[LOADER] Ignored reply that does not match any active order.")
+        logger.info("[LOADER] Ignored media: matching order was not found.")
         return
 
     normalized_loader_text = re.sub(r"[^a-z0-9]+", " ", text_content.lower()).strip()
@@ -1463,7 +1500,6 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
         await react_to_loader_and_client()
         return
 
-    is_media = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
     if not is_media:
         return
 
