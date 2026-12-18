@@ -1284,6 +1284,22 @@ async def client_cancel_callback_handler(update: Update, context: ContextTypes.D
     if action == "clientcancel_cancel":
         if order.status != "Cancelled":
             await cancel_order_for_loader_issue(order.id)
+
+        # Apply the same negative reaction used by the loader-issue cancellation workflow.
+        for reaction_chat_id, reaction_message_id, label in (
+            (order.client_chat_id, order.original_message_id, "client original"),
+            (getattr(order, "loader_group_id", None), getattr(order, "loader_message_id", None), "loader order card"),
+        ):
+            if reaction_chat_id and reaction_message_id:
+                try:
+                    await safe_set_message_reaction(
+                        bot=context.bot, chat_id=reaction_chat_id,
+                        message_id=reaction_message_id, emoji="👎",
+                        fallback_emoji=None, log_tag="[REACTION]"
+                    )
+                except Exception:
+                    logger.exception("[CLIENT_CANCEL] Failed to react to %s for Order #%s.", label, order.id)
+
         try:
             if order.client_chat_id and order.original_message_id:
                 await context.bot.send_message(
@@ -1310,7 +1326,7 @@ async def client_cancel_callback_handler(update: Update, context: ContextTypes.D
                 )
         except Exception as e:
             logger.exception(f"[CLIENT_CANCEL] Failed to notify client that Order #{order.id} remains active: {e}")
-        logger.info(f"[CLIENT_CANCEL] Loader selected Wait for Order #{order.id}; order remains active.")
+        logger.info(f"[CLIENT_CANCEL] Loader selected Wait for Order #{order.id}; client may request cancellation again.")
         return
 
 
