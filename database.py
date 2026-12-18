@@ -1110,7 +1110,7 @@ async def cancel_order_for_loader_issue(order_id: int) -> Tuple[Optional[Order],
         async with session.begin():
             result = await session.execute(
                 select(Order).options(joinedload(Order.packages))
-                .where(Order.id == order_id).with_for_update()
+                .where(Order.id == order_id).with_for_update(of=Order)
             )
             order = result.unique().scalar_one_or_none()
             if not order:
