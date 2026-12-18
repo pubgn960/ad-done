@@ -73,6 +73,7 @@ from database import (
     get_all_orders_by_email,
     delete_orders_by_email,
     cancel_order,
+    cancel_order_if_no_delivered_packages,
     get_detailed_stats,
     export_orders_to_csv,
     get_db_file_path,
@@ -1284,91 +1285,84 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
 
     normalized_loader_text = re.sub(r"[^a-z0-9]+", " ", text_content.lower()).strip()
 
-    # Wrong password: cancel the order and notify the customer in the original Client Group.
-    if "wrong password" in normalized_loader_text or "password wrong" in normalized_loader_text:
-        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
-        if client_chat_id:
-            try:
-                await cancel_order(order.id)
-                await context.bot.send_message(
-                    chat_id=client_chat_id,
-                    text="❌ Order has been cancelled due to wrong password.",
-                    reply_to_message_id=order.original_message_id
-                )
-                await message.reply_text("✅ Client has been informed.")
-                logger.info("[CLIENT] Wrong-password cancellation notice sent for Order #%s.", order.id)
-            except Exception as e:
-                logger.exception("[CLIENT] Failed wrong-password cancellation for Order #%s: %s", order.id, e)
-        await safe_set_message_reaction(
-            bot=context.bot, chat_id=chat.id, message_id=reply_to.message_id,
-            emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
-        )
-        if client_chat_id and order.original_message_id:
-            await safe_set_message_reaction(
-                bot=context.bot, chat_id=client_chat_id, message_id=order.original_message_id,
-                emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
-            )
-        return
+    client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
+    original_message_id = order.original_message_id
 
-    # 2FA text-only: ask the customer to check the 2FA issue; keep the order pending.
-    if re.search(r"\b2\s*fa\b", normalized_loader_text):
-        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
-        is_image = bool(message.photo or (message.document and (message.document.mime_type or "").startswith("image/")))
-        if client_chat_id:
-            try:
-                if is_image:
-                    await cancel_order(order.id)
-                    await context.bot.copy_message(
-                        chat_id=client_chat_id,
-                        from_chat_id=chat.id,
-                        message_id=message.message_id,
-                        caption="⚠️ 2FA issue. Order cancelled."
-                    )
-                else:
-                    await context.bot.send_message(
-                        chat_id=client_chat_id,
-                        text="⚠️ Check 2FA issue.",
-                        reply_to_message_id=order.original_message_id
-                    )
-                await message.reply_text("✅ Client has been informed.")
-                logger.info("[CLIENT] 2FA notice sent for Order #%s (image=%s).", order.id, is_image)
-            except Exception as e:
-                logger.exception("[CLIENT] Failed 2FA notice for Order #%s: %s", order.id, e)
-        await safe_set_message_reaction(
-            bot=context.bot, chat_id=chat.id, message_id=reply_to.message_id,
-            emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
-        )
-        if client_chat_id and order.original_message_id:
-            await safe_set_message_reaction(
-                bot=context.bot, chat_id=client_chat_id, message_id=order.original_message_id,
-                emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
-            )
-        return
-
-    # No event: cancel order and notify the customer in the original Client Group.
-    if re.search(r"\bno\s+event\b", normalized_loader_text):
-        client_chat_id = order.client_chat_id or BOT_SETTINGS["source_group_id"]
-        if client_chat_id:
-            try:
-                await cancel_order(order.id)
-                await context.bot.send_message(
-                    chat_id=client_chat_id,
-                    text="❌ No event. Order cancelled.",
-                    reply_to_message_id=order.original_message_id
-                )
-                await message.reply_text("✅ Client has been informed.")
-                logger.info("[CLIENT] No-event cancellation notice sent for Order #%s.", order.id)
-            except Exception as e:
-                logger.exception("[CLIENT] Failed no-event cancellation for Order #%s: %s", order.id, e)
+    async def react_to_loader_and_client() -> None:
         await safe_set_message_reaction(
             bot=context.bot, chat_id=chat.id, message_id=message.message_id,
             emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
         )
-        if client_chat_id and order.original_message_id:
+        if client_chat_id and original_message_id:
             await safe_set_message_reaction(
-                bot=context.bot, chat_id=client_chat_id, message_id=order.original_message_id,
+                bot=context.bot, chat_id=client_chat_id, message_id=original_message_id,
                 emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
             )
+
+    # Wrong password: do not reverse a completed or partially delivered order.
+    if "wrong password" in normalized_loader_text or "password wrong" in normalized_loader_text:
+        _, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+        if client_chat_id and original_message_id:
+            try:
+                notice = (
+                    "❌ Order has been cancelled due to wrong password."
+                    if cancelled else
+                    "⚠️ Wrong password reported, but this order (or one of its packages) is already delivered/closed. Admin review is required; delivered status was not changed."
+                )
+                await context.bot.send_message(
+                    chat_id=client_chat_id, text=notice,
+                    reply_to_message_id=original_message_id
+                )
+                await message.reply_text("✅ Client has been informed.")
+            except Exception:
+                logger.exception("[CLIENT] Wrong-password notice failed for Order #%s", order.id)
+        await react_to_loader_and_client()
+        return
+
+    # 2FA: text and image reports follow the same rule; an image never auto-cancels.
+    if re.search(r"\b2\s*fa\b", normalized_loader_text):
+        if client_chat_id and original_message_id:
+            try:
+                is_image = bool(message.photo or (
+                    message.document and (message.document.mime_type or "").startswith("image/")
+                ))
+                if is_image:
+                    await context.bot.copy_message(
+                        chat_id=client_chat_id, from_chat_id=chat.id,
+                        message_id=message.message_id,
+                        caption="⚠️ 2FA issue. Please check/correct the 2FA details."
+                    )
+                else:
+                    await context.bot.send_message(
+                        chat_id=client_chat_id,
+                        text="⚠️ Please check and correct the 2FA details.",
+                        reply_to_message_id=original_message_id
+                    )
+                await message.reply_text("✅ Client has been informed.")
+                logger.info("[CLIENT] 2FA notice sent for Order #%s (image=%s).", order.id, is_image)
+            except Exception:
+                logger.exception("[CLIENT] 2FA notice failed for Order #%s", order.id)
+        await react_to_loader_and_client()
+        return
+
+    # No event: apply the same protection against cancelling delivered packages.
+    if re.search(r"\bno\s+event\b", normalized_loader_text):
+        _, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+        if client_chat_id and original_message_id:
+            try:
+                notice = (
+                    "❌ No event. Order cancelled."
+                    if cancelled else
+                    "⚠️ No event reported, but this order (or one of its packages) is already delivered/closed. Admin review is required; delivered status was not changed."
+                )
+                await context.bot.send_message(
+                    chat_id=client_chat_id, text=notice,
+                    reply_to_message_id=original_message_id
+                )
+                await message.reply_text("✅ Client has been informed.")
+            except Exception:
+                logger.exception("[CLIENT] No-event notice failed for Order #%s", order.id)
+        await react_to_loader_and_client()
         return
 
     # Wrong Details Workflow: Check if loader reply contains the word 'wrong' (case-insensitive)

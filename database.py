@@ -1103,6 +1103,29 @@ async def mark_order_delivered(order_id: int) -> Optional[Order]:
         return order
 
 
+async def cancel_order_if_no_delivered_packages(order_id: int) -> Tuple[Optional[Order], bool]:
+    """Cancel only when neither the order nor any package has already been delivered."""
+    async with AsyncSessionLocal() as session:
+        async with session.begin():
+            stmt = select(Order).options(
+                joinedload(Order.packages)
+            ).where(Order.id == order_id).with_for_update()
+            result = await session.execute(stmt)
+            order = result.unique().scalar_one_or_none()
+            if not order:
+                return None, False
+            if order.status == "Cancelled":
+                return order, True
+            if order.status in ("Delivered", "Expired") or any(
+                package.status == "Delivered" for package in order.packages
+            ):
+                return order, False
+            order.status = "Cancelled"
+            order.delivered_at = None
+            logger.info("Cancelled undelivered Order | Order ID: #%s", order_id)
+            return order, True
+
+
 async def cancel_order(order_id: int) -> Tuple[Optional[Order], bool]:
     """Cancels a pending order."""
     async with AsyncSessionLocal() as session:
