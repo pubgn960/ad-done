@@ -281,8 +281,8 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                     mock_update_price.assert_called_once_with(302, expected_price, price_msg_id=899)
 
     async def test_delivery_unlisted_package_no_price_message(self):
-        """Unlisted packages (e.g. 5000 CP or Double CP 80+80) must NOT receive a price message or button."""
-        unlisted = ["5000 CP", "Standard Package", "12000 CP"]
+        """Packages without a catalog mapping must NOT receive a price message or button."""
+        unlisted = ["Standard Package", "12000 CP"]
 
         for pkg in unlisted:
             with self.subTest(package=pkg):
