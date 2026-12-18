@@ -3,7 +3,7 @@ import unittest
 from database import (
     init_db,
     AsyncSessionLocal,
-    cancel_order_if_no_delivered_packages,
+    cancel_order_for_loader_issue,
     create_order,
     add_images_to_order,
     create_delivery_batch,
@@ -94,13 +94,13 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
             package.status = "Delivered"
             await session.commit()
 
-        refreshed, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+        refreshed, cancelled = await cancel_order_for_loader_issue(order.id)
         self.assertFalse(cancelled)
         self.assertEqual(refreshed.status, "Pending")
 
     async def test_cancel_helper_cancels_fully_undelivered_order(self):
         order, _ = await self._make_order_with_packages()
-        refreshed, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+        refreshed, cancelled = await cancel_order_for_loader_issue(order.id)
         self.assertTrue(cancelled)
         self.assertEqual(refreshed.status, "Cancelled")
 
