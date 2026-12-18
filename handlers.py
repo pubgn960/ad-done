@@ -319,6 +319,50 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
         logger.debug(f"[CLIENT] Message {message.message_id} in Client Group has no text/caption content.")
         return
 
+    # Client cancellation request: must be a reply to their original order.
+    if message.reply_to_message and text_content.strip().lower() in {"cancel", "cancel order", "please cancel", "cancel my order"}:
+        reply_id = message.reply_to_message.message_id
+        async with AsyncSessionLocal() as db_session:
+            result = await db_session.execute(
+                select(Order).where(
+                    Order.client_chat_id == chat.id,
+                    Order.original_message_id == reply_id
+                ).order_by(Order.id.desc())
+            )
+            cancel_order_record = result.scalars().first()
+
+        if not cancel_order_record:
+            logger.info("[CLIENT] Cancel request did not match an order.")
+            return
+        if cancel_order_record.status in {"Cancelled", "Delivered"}:
+            await message.reply_text(
+                f"ℹ️ Order #{cancel_order_record.id} is already {cancel_order_record.status.lower()}."
+            )
+            return
+        if not cancel_order_record.loader_message_id or not cancel_order_record.loader_group_id:
+            await message.reply_text("⏳ Your cancellation request has been received. The team will review it.")
+            logger.warning("[CLIENT] Cancel request has no forwarded loader message; cannot show loader buttons.")
+            return
+
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("❌ Cancel", callback_data=f"clientcancel_cancel:{cancel_order_record.id}"),
+            InlineKeyboardButton("⏳ Order almost done — Wait", callback_data=f"clientcancel_wait:{cancel_order_record.id}")
+        ]])
+        await context.bot.send_message(
+            chat_id=cancel_order_record.loader_group_id,
+            text=(
+                f"📢 <b>Client Requested For Cancel</b>\n\n"
+                f"Client ne Order #{cancel_order_record.id} cancel karne ki request ki hai.\n"
+                "Please choose an action:"
+            ),
+            reply_to_message_id=cancel_order_record.loader_message_id,
+            reply_markup=keyboard,
+            parse_mode="HTML"
+        )
+        await message.reply_text("📩 Your cancellation request has been sent to the loader. Please wait for confirmation.")
+        logger.info(f"[CLIENT] Cancellation request forwarded for Order #{cancel_order_record.id}.")
+        return
+
     remember_message_text(chat.id, message.message_id, text_content)
 
     # Filter out calculation summary messages (e.g. accounting bot updates)
@@ -1218,6 +1262,56 @@ async def category_b_approval_callback_handler(update: Update, context: ContextT
             await query.edit_message_text(card_msg, reply_markup=keyboard, parse_mode="HTML")
         except Exception as e:
             logger.exception(f"[PAYMENT] Failed to edit cancelled review card: {e}")
+
+
+async def client_cancel_callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handles loader decisions on a client's cancellation request."""
+    query = update.callback_query
+    if not query:
+        return
+    await query.answer()
+    if not is_delivery_user(query.from_user.id):
+        await query.answer("⛔ You are not authorized to decide this order.", show_alert=True)
+        return
+
+    action, order_id_text = query.data.split(":", 1)
+    order_id = int(order_id_text)
+    order = await get_order_by_id(order_id)
+    if not order:
+        await query.edit_message_text("❌ Order not found. Request closed.")
+        return
+
+    if action == "clientcancel_cancel":
+        if order.status != "Cancelled":
+            await cancel_order_for_loader_issue(order.id)
+        try:
+            if order.client_chat_id and order.original_message_id:
+                await context.bot.send_message(
+                    chat_id=order.client_chat_id,
+                    text=f"❌ Your cancellation request for Order #{order.id} has been approved. The order is cancelled.",
+                    reply_to_message_id=order.original_message_id
+                )
+        except Exception as e:
+            logger.exception(f"[CLIENT_CANCEL] Failed to notify client for Order #{order.id}: {e}")
+        await query.edit_message_text(f"❌ Client cancellation approved. Order #{order.id} cancelled; further delivery blocked.")
+        logger.info(f"[CLIENT_CANCEL] Loader approved client cancellation for Order #{order.id}.")
+        return
+
+    if action == "clientcancel_wait":
+        await query.edit_message_text(
+            f"⏳ Order #{order.id} is almost done. Loader selected Wait; order remains active."
+        )
+        try:
+            if order.client_chat_id and order.original_message_id:
+                await context.bot.send_message(
+                    chat_id=order.client_chat_id,
+                    text=f"⏳ Order #{order.id} is almost complete. The loader has asked you to wait.",
+                    reply_to_message_id=order.original_message_id
+                )
+        except Exception as e:
+            logger.exception(f"[CLIENT_CANCEL] Failed to notify client that Order #{order.id} remains active: {e}")
+        logger.info(f"[CLIENT_CANCEL] Loader selected Wait for Order #{order.id}; order remains active.")
+        return
 
 
 async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

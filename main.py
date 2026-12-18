@@ -28,6 +28,7 @@ from handlers import (
     source_group_handler,
     edited_message_handler,
     delivery_group_handler,
+    client_cancel_callback_handler,
     duplicate_order_callback_handler,
     category_b_approval_callback_handler,
     price_callback_handler,
@@ -245,6 +246,7 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(category_b_approval_callback_handler, pattern="^catb_"))
     application.add_handler(CallbackQueryHandler(price_callback_handler, pattern="^price_"))
     application.add_handler(CallbackQueryHandler(package_selection_callback_handler, pattern="^pkg_"))
+    application.add_handler(CallbackQueryHandler(client_cancel_callback_handler, pattern="^clientcancel_"))
 
     # Capture Category A bulk price-list replies before other text workflows.
     application.add_handler(
