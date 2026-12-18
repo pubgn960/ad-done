@@ -1289,10 +1289,19 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
     original_message_id = order.original_message_id
 
     async def react_to_loader_and_client() -> None:
+        # React to the loader's issue report.
         await safe_set_message_reaction(
             bot=context.bot, chat_id=chat.id, message_id=message.message_id,
             emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
         )
+        # Also react to AG Done's forwarded order card in the loader group.
+        if order.loader_message_id:
+            await safe_set_message_reaction(
+                bot=context.bot, chat_id=order.loader_group_id or chat.id,
+                message_id=order.loader_message_id,
+                emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
+            )
+        # And react to the customer's original order.
         if client_chat_id and original_message_id:
             await safe_set_message_reaction(
                 bot=context.bot, chat_id=client_chat_id, message_id=original_message_id,
