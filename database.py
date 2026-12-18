@@ -1082,25 +1082,25 @@ async def get_client_ledger_balance(client_chat_id: int) -> str:
 
 
 async def mark_order_delivered(order_id: int) -> Optional[Order]:
-    """Updates order status to 'Delivered' and sets delivered_at timestamp."""
+    """Marks an order Delivered only if it has not been cancelled."""
     async with AsyncSessionLocal() as session:
         now_utc = datetime.now(timezone.utc)
         stmt = (
             update(Order)
-            .where(Order.id == order_id)
-            .values(
-                status="Delivered",
-                delivered_at=now_utc
-            )
+            .where(Order.id == order_id, Order.status != "Cancelled")
+            .values(status="Delivered", delivered_at=now_utc)
         )
-        await session.execute(stmt)
+        result = await session.execute(stmt)
         await session.commit()
 
         res = await session.execute(
             select(Order).options(joinedload(Order.images)).where(Order.id == order_id)
         )
         order = res.unique().scalar_one_or_none()
-        logger.info(f"Delivery Completed | Order ID: #{order_id} marked as Delivered.")
+        if result.rowcount:
+            logger.info(f"Delivery Completed | Order ID: #{order_id} marked as Delivered.")
+        else:
+            logger.warning(f"Delivery status not changed for Order ID: #{order_id}; it may already be cancelled.")
         return order
 
 

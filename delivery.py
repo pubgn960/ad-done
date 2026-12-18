@@ -211,6 +211,20 @@ async def deliver_order_by_id(
 
     delivered_count = 0
     for idx, batch in enumerate(grouped_batches):
+        # Re-check cancellation before every Telegram media group.
+        latest_order = await get_order_by_id(order_id)
+        if not latest_order or latest_order.status == "Cancelled":
+            logger.warning(f"[DELIVERY] Order #{order_id} cancelled during delivery; stopping remaining media groups.")
+            if loader_chat_id and loader_reply_msg_id:
+                try:
+                    await bot.send_message(
+                        chat_id=loader_chat_id,
+                        text=f"❌ Order #{order_id} is already cancelled. Remaining delivery stopped.",
+                        reply_to_message_id=loader_reply_msg_id
+                    )
+                except Exception:
+                    pass
+            return False
         media_group: List[MediaUnion] = []
         for b_idx, img in enumerate(batch):
             # First delivered image carries email, package and price details.
@@ -237,6 +251,9 @@ async def deliver_order_by_id(
 
     # 2. Mark order status as Delivered in DB
     updated_order = await mark_order_delivered(order.id)
+    if not updated_order or updated_order.status != "Delivered":
+        logger.warning(f"[DELIVERY] Order #{order.id} was cancelled before delivery could be finalized.")
+        return False
     now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     logger.info(f"[DELIVERY] Images sent | Order #{order.id} ({delivered_count}/{total_images} images) delivered to Client Group {client_chat_id}.")
 
