@@ -61,6 +61,7 @@ class TestCategoryACPPrices(unittest.TestCase):
         """Tests normal packages with lower/mixed case and whitespace."""
         self.assertEqual(get_category_a_price("10800cp"), "$82.5")
         self.assertEqual(get_category_a_price("5040"), "$41.5")
+        self.assertEqual(get_category_a_price("5000 CP"), "$41.5")
         self.assertEqual(get_category_a_price("2400 CP"), "$21")
         self.assertEqual(get_category_a_price("880 cp"), "$9.5")
         self.assertEqual(get_category_a_price("420"), "$5")
@@ -126,7 +127,7 @@ class TestCategoryACPPrices(unittest.TestCase):
         self.assertEqual(get_category_a_price("Double CP: 80+80 (Total: 160 CP)"), "$1")
         self.assertEqual(get_category_a_price("80+80"), "$1")
 
-        self.assertIsNone(get_category_a_price("5000 CP"))
+        self.assertEqual(get_category_a_price("5000 CP"), "$41.5")
         self.assertIsNone(get_category_a_price("12000 CP"))
 
     def test_is_valid_price_string(self):

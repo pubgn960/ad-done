@@ -745,6 +745,11 @@ def get_category_a_price(
             val = int(match_cp.group(1))
             if val in normal_prices:
                 return normal_prices[val]
+            # The live Category A catalog uses 5,040 CP as the listed pack,
+            # while loader orders may be parsed as 5,000 CP. Use the 5,040
+            # catalog price for 5,000 CP orders without changing the catalog.
+            if val == 5000 and 5040 in normal_prices:
+                return normal_prices[5040]
         except ValueError:
             pass
 
