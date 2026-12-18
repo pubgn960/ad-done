@@ -2,6 +2,8 @@ import unittest
 
 from database import (
     init_db,
+    AsyncSessionLocal,
+    cancel_order_if_no_delivered_packages,
     create_order,
     add_images_to_order,
     create_delivery_batch,
@@ -12,6 +14,7 @@ from database import (
     complete_delivery_batch,
     mark_delivery_batch_needs_review,
 )
+from models import OrderPackage
 
 
 class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
@@ -82,6 +85,23 @@ class TestPackageBatchWorkflow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await claim_delivery_batch(batch.id))
         self.assertIsNotNone(await update_delivery_batch_selection(batch.id, [packages[0].id], "confirmed"))
         self.assertTrue(await claim_delivery_batch(batch.id))
+
+    async def test_cancel_helper_refuses_order_with_partially_delivered_package(self):
+        order, packages = await self._make_order_with_packages()
+        async with AsyncSessionLocal() as session:
+            package = await session.get(OrderPackage, packages[0].id)
+            package.status = "Delivered"
+            await session.commit()
+
+        refreshed, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+        self.assertFalse(cancelled)
+        self.assertEqual(refreshed.status, "Pending")
+
+    async def test_cancel_helper_cancels_fully_undelivered_order(self):
+        order, _ = await self._make_order_with_packages()
+        refreshed, cancelled = await cancel_order_if_no_delivered_packages(order.id)
+        self.assertTrue(cancelled)
+        self.assertEqual(refreshed.status, "Cancelled")
 
     async def test_uncertain_delivery_is_locked_for_manual_review(self):
         order, packages = await self._make_order_with_packages()
