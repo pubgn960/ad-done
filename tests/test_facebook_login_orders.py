@@ -449,7 +449,7 @@ class TestFacebookOrderHandlersE2E(unittest.IsolatedAsyncioTestCase):
         bot.set_message_reaction = AsyncMock(return_value=True)
 
         with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
-             patch("delivery.mark_order_delivered", AsyncMock()), \
+             patch("delivery.mark_order_delivered", AsyncMock(return_value=MagicMock(status="Delivered"))), \
              patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
              patch("delivery.CLIENT_GROUPS_CACHE", {-100666000111222: "A"}), \
              patch("delivery.BOT_SETTINGS", {"source_group_id": -100666000111222, "delivery_group_id": -100666000333444}):

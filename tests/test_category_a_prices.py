@@ -189,7 +189,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                 bot.set_message_reaction = AsyncMock(return_value=True)
 
                 with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
-                     patch("delivery.mark_order_delivered", AsyncMock()), \
+                     patch("delivery.mark_order_delivered", AsyncMock(return_value=MagicMock(status="Delivered"))), \
                      patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
                      patch("delivery.post_category_a_ledger", AsyncMock(side_effect=lambda **kw: {"before": "0", "now": kw["price_str"].replace("$", ""), "total": kw["price_str"].replace("$", "")})), \
                      patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "A"}), \
@@ -259,7 +259,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                 bot.set_message_reaction = AsyncMock(return_value=True)
 
                 with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
-                     patch("delivery.mark_order_delivered", AsyncMock()), \
+                     patch("delivery.mark_order_delivered", AsyncMock(return_value=MagicMock(status="Delivered"))), \
                      patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
                      patch("delivery.post_category_a_ledger", AsyncMock(side_effect=lambda **kw: {"before": "0", "now": kw["price_str"].replace("$", ""), "total": kw["price_str"].replace("$", "")})), \
                      patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "A"}), \
@@ -305,7 +305,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
                 bot.set_message_reaction = AsyncMock(return_value=True)
 
                 with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
-                     patch("delivery.mark_order_delivered", AsyncMock()), \
+                     patch("delivery.mark_order_delivered", AsyncMock(return_value=MagicMock(status="Delivered"))), \
                      patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
                      patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "A"}), \
                      patch("delivery.BOT_SETTINGS", {"source_group_id": -100111222, "delivery_group_id": -100333444}):
@@ -343,7 +343,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
         bot.set_message_reaction = AsyncMock(return_value=True)
 
         with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
-             patch("delivery.mark_order_delivered", AsyncMock()), \
+             patch("delivery.mark_order_delivered", AsyncMock(return_value=MagicMock(status="Delivered"))), \
              patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
              patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "A"}), \
              patch("delivery.BOT_SETTINGS", {"source_group_id": -100111222, "delivery_group_id": -100333444}):
@@ -380,7 +380,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
         bot.set_message_reaction = AsyncMock(return_value=True)
 
         with patch("delivery.get_order_by_id", AsyncMock(return_value=order)), \
-             patch("delivery.mark_order_delivered", AsyncMock()), \
+             patch("delivery.mark_order_delivered", AsyncMock(return_value=MagicMock(status="Delivered"))), \
              patch("delivery.update_order_price", AsyncMock()) as mock_update_price, \
              patch("delivery.CLIENT_GROUPS_CACHE", {-100111222: "B"}), \
              patch("delivery.BOT_SETTINGS", {"source_group_id": -100111222, "delivery_group_id": -100333444}):
