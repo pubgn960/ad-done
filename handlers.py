@@ -1389,10 +1389,12 @@ async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_T
             emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
         )
         # Also react to AG Done's forwarded order card in the loader group.
-        if order.loader_message_id:
+        loader_order_message_id = getattr(order, "loader_message_id", None)
+        loader_order_group_id = getattr(order, "loader_group_id", None)
+        if loader_order_message_id:
             await safe_set_message_reaction(
-                bot=context.bot, chat_id=order.loader_group_id or chat.id,
-                message_id=order.loader_message_id,
+                bot=context.bot, chat_id=loader_order_group_id or chat.id,
+                message_id=loader_order_message_id,
                 emoji="👎", fallback_emoji=None, log_tag="[REACTION]"
             )
         # And react to the customer's original order.
