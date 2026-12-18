@@ -2,22 +2,22 @@
 Unit and integration tests for Category A Automatic Delivery Text Pricing.
 Validates:
 1. Normal CP Prices:
-   - 10800 CP -> $80
-   - 5040 CP -> $41
-   - 2400 CP -> $20.50
-   - 880 CP -> $9
-   - 420 CP -> $4.75
+   - 10800 CP -> $82.5
+   - 5040 CP -> $41.5
+   - 2400 CP -> $21
+   - 880 CP -> $9.5
+   - 420 CP -> $5
    - 80 CP -> $1
 2. Double CP Event Prices:
-   - 8000+8000 (16000 CP) -> $80
-   - 4000+4000 (8000 CP) -> $41
-   - 2000+2000 (4000 CP) -> $20.50
-   - 800+800 (1600 CP) -> $9
-   - 400+400 (800 CP) -> $4.75
+   - 8000+8000 (16000 CP) -> $82.5
+   - 4000+4000 (8000 CP) -> $41.5
+   - 2000+2000 (4000 CP) -> $21
+   - 800+800 (1600 CP) -> $9.5
+   - 400+400 (800 CP) -> $5
 3. Complete removal of inline Price buttons:
    - NO inline keyboard or '💰 Price' button attached.
    - NO 'Click below to set price:' message sent.
-   - Price displayed as plain text message (e.g. '💰 Price: $20.50').
+   - Price displayed using the Category A running ledger.
    - Automatic DB saving of matching price into order.price.
 4. Unlisted packages receive no price messages or incorrect prices.
 5. Duplicate prevention during album delivery or retry handling.
@@ -44,11 +44,11 @@ class TestCategoryACPPrices(unittest.TestCase):
     def test_all_normal_cp_prices(self):
         """Tests every package in the Normal CP Price List."""
         expected = {
-            "10800 CP": "$80",
-            "5040 CP": "$41",
-            "2400 CP": "$20.50",
-            "880 CP": "$9",
-            "420 CP": "$4.75",
+            "10800 CP": "$82.5",
+            "5040 CP": "$41.5",
+            "2400 CP": "$21",
+            "880 CP": "$9.5",
+            "420 CP": "$5",
             "80 CP": "$1",
         }
         for pkg, expected_price in expected.items():
@@ -59,21 +59,21 @@ class TestCategoryACPPrices(unittest.TestCase):
 
     def test_normal_cp_variations(self):
         """Tests normal packages with lower/mixed case and whitespace."""
-        self.assertEqual(get_category_a_price("10800cp"), "$80")
-        self.assertEqual(get_category_a_price("5040"), "$41")
-        self.assertEqual(get_category_a_price("2400 CP"), "$20.50")
-        self.assertEqual(get_category_a_price("880 cp"), "$9")
-        self.assertEqual(get_category_a_price("420"), "$4.75")
+        self.assertEqual(get_category_a_price("10800cp"), "$82.5")
+        self.assertEqual(get_category_a_price("5040"), "$41.5")
+        self.assertEqual(get_category_a_price("2400 CP"), "$21")
+        self.assertEqual(get_category_a_price("880 cp"), "$9.5")
+        self.assertEqual(get_category_a_price("420"), "$5")
         self.assertEqual(get_category_a_price("80 CP"), "$1")
 
     def test_all_double_cp_prices(self):
         """Tests every package in the Double CP Event Price List."""
         expected = {
-            "Double CP: 8000+8000 (Total: 16000 CP)": "$80",
-            "Double CP: 4000+4000 (Total: 8000 CP)": "$41",
-            "Double CP: 2000+2000 (Total: 4000 CP)": "$20.50",
-            "Double CP: 800+800 (Total: 1600 CP)": "$9",
-            "Double CP: 400+400 (Total: 800 CP)": "$4.75",
+            "Double CP: 8000+8000 (Total: 16000 CP)": "$82.5",
+            "Double CP: 4000+4000 (Total: 8000 CP)": "$41.5",
+            "Double CP: 2000+2000 (Total: 4000 CP)": "$21",
+            "Double CP: 800+800 (Total: 1600 CP)": "$9.5",
+            "Double CP: 400+400 (Total: 800 CP)": "$5",
             "Double CP: 80+80 (Total: 160 CP)": "$1",
         }
         for pkg, expected_price in expected.items():
@@ -84,17 +84,17 @@ class TestCategoryACPPrices(unittest.TestCase):
 
     def test_double_cp_shorthands_and_raw_combos(self):
         """Tests double CP combinations in raw and shorthand notations."""
-        self.assertEqual(get_category_a_price("8000+8000"), "$80")
-        self.assertEqual(get_category_a_price("8+8"), "$80")
-        self.assertEqual(get_category_a_price("8k+8k"), "$80")
-        self.assertEqual(get_category_a_price("4000+4000"), "$41")
-        self.assertEqual(get_category_a_price("4+4"), "$41")
-        self.assertEqual(get_category_a_price("4k+4k"), "$41")
-        self.assertEqual(get_category_a_price("2000+2000"), "$20.50")
-        self.assertEqual(get_category_a_price("2+2"), "$20.50")
-        self.assertEqual(get_category_a_price("2k+2k"), "$20.50")
-        self.assertEqual(get_category_a_price("800+800"), "$9")
-        self.assertEqual(get_category_a_price("400+400"), "$4.75")
+        self.assertEqual(get_category_a_price("8000+8000"), "$82.5")
+        self.assertEqual(get_category_a_price("8+8"), "$82.5")
+        self.assertEqual(get_category_a_price("8k+8k"), "$82.5")
+        self.assertEqual(get_category_a_price("4000+4000"), "$41.5")
+        self.assertEqual(get_category_a_price("4+4"), "$41.5")
+        self.assertEqual(get_category_a_price("4k+4k"), "$41.5")
+        self.assertEqual(get_category_a_price("2000+2000"), "$21")
+        self.assertEqual(get_category_a_price("2+2"), "$21")
+        self.assertEqual(get_category_a_price("2k+2k"), "$21")
+        self.assertEqual(get_category_a_price("800+800"), "$9.5")
+        self.assertEqual(get_category_a_price("400+400"), "$5")
 
     def test_multiple_double_cp_packs_are_detected_and_priced_together(self):
         message = (
@@ -136,10 +136,10 @@ class TestCategoryACPPrices(unittest.TestCase):
         self.assertTrue(is_valid_price_string("2500"))
         self.assertTrue(is_valid_price_string("2999.99"))
 
-        self.assertTrue(is_valid_price_string("$80"))
-        self.assertTrue(is_valid_price_string("$41"))
-        self.assertTrue(is_valid_price_string("$20.50"))
-        self.assertTrue(is_valid_price_string("$4.75"))
+        self.assertTrue(is_valid_price_string("$82.5"))
+        self.assertTrue(is_valid_price_string("$41.5"))
+        self.assertTrue(is_valid_price_string("$21"))
+        self.assertTrue(is_valid_price_string("$5"))
         self.assertTrue(is_valid_price_string("$1"))
 
         self.assertFalse(is_valid_price_string("abc"))
@@ -158,11 +158,11 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
     async def test_delivery_all_normal_cp_prices(self):
         """Verifies all Normal CP packages deliver plain text price, no buttons, and update DB."""
         normal_cases = [
-            ("10800 CP", "$80"),
-            ("5040 CP", "$41"),
-            ("2400 CP", "$20.50"),
-            ("880 CP", "$9"),
-            ("420 CP", "$4.75"),
+            ("10800 CP", "$82.5"),
+            ("5040 CP", "$41.5"),
+            ("2400 CP", "$21"),
+            ("880 CP", "$9.5"),
+            ("420 CP", "$5"),
             ("80 CP", "$1"),
         ]
 
@@ -228,11 +228,11 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
     async def test_delivery_all_double_cp_prices(self):
         """Verifies all Double CP packages deliver plain text price, no buttons, and update DB."""
         double_cases = [
-            ("Double CP: 8000+8000 (Total: 16000 CP)", "$80"),
-            ("Double CP: 4000+4000 (Total: 8000 CP)", "$41"),
-            ("Double CP: 2000+2000 (Total: 4000 CP)", "$20.50"),
-            ("Double CP: 800+800 (Total: 1600 CP)", "$9"),
-            ("Double CP: 400+400 (Total: 800 CP)", "$4.75"),
+            ("Double CP: 8000+8000 (Total: 16000 CP)", "$82.5"),
+            ("Double CP: 4000+4000 (Total: 8000 CP)", "$41.5"),
+            ("Double CP: 2000+2000 (Total: 4000 CP)", "$21"),
+            ("Double CP: 800+800 (Total: 1600 CP)", "$9.5"),
+            ("Double CP: 400+400 (Total: 800 CP)", "$5"),
             ("Double CP: 80+80 (Total: 160 CP)", "$1"),
         ]
 
@@ -332,7 +332,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
             client_chat_id=-100111222,
             original_message_id=704,
             status="Pending",
-            price="$80",
+            price="$82.5",
             price_msg_id=777888,  # Price message was ALREADY sent
             images=[img]
         )
@@ -404,7 +404,7 @@ class TestCategoryADeliveryTextPrice(unittest.IsolatedAsyncioTestCase):
             category="A",
             client_chat_id=-100111222,
             original_message_id=706,
-            price="$20.50",
+            price="$21",
             price_msg_id=555444  # Bot's delivered price message ID
         )
 

@@ -9,7 +9,7 @@ Validates:
 6. Strict separation of Activision and Facebook orders (Activision never classified as Facebook).
 7. E2E handler execution for Category A and Category B routing.
 8. Duplicate order detection for Facebook phone numbers and 'Place Again' callback handling.
-9. Delivery and Category A plain text price for Facebook orders (e.g. $20.50 for 2000+2000).
+9. Delivery and Category A plain text price for Facebook orders (e.g. $21 for 2000+2000).
 10. Assurance that passwords and verification codes are never logged.
 """
 
@@ -427,7 +427,7 @@ class TestFacebookOrderHandlersE2E(unittest.IsolatedAsyncioTestCase):
             self.assertIn("New Order Created", query.edit_message_text.call_args[0][0])
 
     async def test_delivery_plain_text_price_for_facebook_double_cp(self):
-        """Tests that delivery of Facebook order with 2000+2000 automatically sends plain text '💰 Price: $20.50'."""
+        """Tests that delivery of Facebook order with 2000+2000 automatically sends the Category A running ledger."""
         img = Image(id=1, telegram_file_id="fb_img_123", file_type="photo")
         order = Order(
             id=106,
@@ -457,16 +457,16 @@ class TestFacebookOrderHandlersE2E(unittest.IsolatedAsyncioTestCase):
             res = await deliver_order_by_id(bot=bot, order_id=106)
             self.assertTrue(res)
 
-            # Plain text price message sent: "💰 Price: $20.50"
+            # Category A ledger message is sent.
             price_calls = [
                 c for c in bot.send_message.call_args_list
                 if c[1].get("chat_id") == -100666000111222
             ]
             self.assertEqual(len(price_calls), 1)
             call_kwargs = price_calls[0][1]
-            self.assertEqual(call_kwargs["text"], "💰 Price: $20.50")
+            self.assertEqual(call_kwargs["text"], "Before 0$\nNow 21$\nTotal 21$")
             self.assertNotIn("reply_markup", call_kwargs)
-            mock_update_price.assert_called_once_with(106, "$20.50", price_msg_id=7766)
+            mock_update_price.assert_called_once_with(106, "$21", price_msg_id=7766)
 
 
 if __name__ == "__main__":
