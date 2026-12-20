@@ -210,10 +210,20 @@ async def paid_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 async def manual_ledger_entry_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Allow only Super Admins to add (+) or deduct (-) Category A ledger amounts."""
-    message = update.effective_message
+    # Manual ledger adjustments are allowed only from a NEW Telegram message.
+    # Reactions and edited-message updates must never be interpreted as + / - entries.
+    message = update.message
     chat = update.effective_chat
     user = update.effective_user
-    if not message or not chat or not user or not is_super_admin(user.id):
+    if (
+        message is None
+        or update.edited_message is not None
+        or getattr(update, "message_reaction", None) is not None
+        or getattr(update, "message_reaction_count", None) is not None
+        or chat is None
+        or user is None
+        or not is_super_admin(user.id)
+    ):
         return
 
     is_client_group = (
