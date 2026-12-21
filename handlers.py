@@ -2624,7 +2624,7 @@ async def category_a_price_update_text_handler(update: Update, context: ContextT
         if not re.search(r"\d", line):
             continue
         match = re.fullmatch(
-            r"([\d,]+)\\s*(?:CP)?\\s*(?:→|->|=|:)\\s*\\$?([0-9]+(?:\.[0-9]{1,2})?)",
+            r"([\d,]+)\s*(?:CP)?\s*(?:→|->|=|:)\s*\$?([0-9]+(?:\.[0-9]{1,2})?)",
             line,
             re.IGNORECASE
         )
