@@ -401,8 +401,8 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
 
     if category == "B":
         email = extract_email(text_content)
-        country_phone = re.search(r"(?<!\\w)\\+\\d{8,15}(?!\\d)", text_content)
-        is_facebook = bool(re.search(r"\\b(?:facebook|fb)\\b", text_content, re.IGNORECASE))
+        country_phone = re.search(r"(?<!\w)\+\d{8,15}(?!\d)", text_content)
+        is_facebook = bool(re.search(r"\b(?:facebook|fb)\b", text_content, re.IGNORECASE))
         if not email and country_phone and is_facebook:
             email = country_phone.group(0)
             login_method = "Facebook"
@@ -727,7 +727,7 @@ async def duplicate_order_callback_handler(update: Update, context: ContextTypes
         validated_dup = None
         if category == "B":
             is_email = bool(extract_email(email or ""))
-            is_country_phone = bool(re.fullmatch(r"\\+\\d{8,15}", (email or "").strip()))
+            is_country_phone = bool(re.fullmatch(r"\+\d{8,15}", (email or "").strip()))
             if is_email or is_country_phone:
                 validated_dup = {
                     "email": email,
