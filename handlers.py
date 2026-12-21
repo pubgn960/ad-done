@@ -2566,22 +2566,101 @@ async def restore_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def getprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Displays the currently saved Category A price catalog."""
+    """Displays only the currently saved Category A prices."""
     normal_prices, double_prices = await get_category_a_prices()
-    # Include the confirmed 80+80 price if an older saved catalog predates it.
-    double_prices.setdefault("80+80", "$1")
-
     lines = ["💰 <b>Current Category A Price List</b>", "", "<b>Normal CP</b>"]
     for package in sorted(normal_prices, reverse=True):
         lines.append(f"{package:,} CP → {normal_prices[package]}")
-
-    lines.extend(["", "<b>Double CP</b>"])
-    order = ["8000+8000", "4000+4000", "2000+2000", "800+800", "400+400", "80+80"]
-    for package in order:
-        if package in double_prices:
+    if double_prices:
+        lines.extend(["", "<b>Double CP</b>"])
+        for package in sorted(double_prices, key=lambda value: int(value.split("+")[0]), reverse=True):
             lines.append(f"{package} → {double_prices[package]}")
-
     await update.effective_message.reply_text("\n".join(lines), parse_mode="HTML")
+
+
+async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Starts the admin-only flexible Category A price update flow."""
+    if not await check_admin_permission(update):
+        return
+    user = update.effective_user
+    if not user:
+        return
+    CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = True
+    await update.effective_message.reply_text(
+        "💰 <b>Category A Price Update</b>\n\n"
+        "Reply with the prices you want to save. Only the packages you send will be saved.\n"
+        "Double CP is currently disabled. Do not include Double CP lines.\n\n"
+        "<b>Example:</b>\n"
+        "<code>Normal CP</code>\n"
+        "<code>10,800 CP → $82.5</code>\n"
+        "<code>5,040 CP → $41</code>\n"
+        "<code>2,400 CP → $21</code>\n"
+        "<code>Multiple Limited Stock</code>\n"
+        "<code>4,800 CP → $39.5</code>\n"
+        "<code>7,200 CP → $59</code>\n\n"
+        "⚠️ This replaces the complete Category A price list. Category B is unaffected.",
+        parse_mode="HTML"
+    )
+
+
+async def category_a_price_update_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Validates and atomically saves exactly the Normal CP prices supplied by the admin."""
+    message, user = update.effective_message, update.effective_user
+    if not message or not user or user.id not in CATEGORY_A_PRICE_UPDATE_SESSION:
+        return
+    if not is_admin(user.id):
+        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+        return
+    if not message.reply_to_message:
+        return
+
+    normal_prices: Dict[int, str] = {}
+    errors = []
+    for raw_line in (message.text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # Section headings such as "Normal CP" and "Multiple Limited Stock" are allowed.
+        if not re.search(r"\\d", line):
+            continue
+        match = re.fullmatch(
+            r"([\\d,]+)\\s*(?:CP)?\\s*(?:→|->|=|:)\\s*\\$?([0-9]+(?:\\.[0-9]{1,2})?)",
+            line,
+            re.IGNORECASE
+        )
+        if not match:
+            errors.append(line)
+            continue
+        package_text, amount = match.groups()
+        try:
+            package = int(package_text.replace(",", ""))
+        except ValueError:
+            errors.append(line)
+            continue
+        if package <= 0 or package in normal_prices:
+            errors.append(line)
+            continue
+        normal_prices[package] = "$" + amount
+
+    if errors or not normal_prices:
+        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+        details = "Invalid/duplicate lines: " + ", ".join(errors) if errors else "No valid Normal CP price entries found."
+        await message.reply_text(
+            "❌ Price list was not saved.\n" + details + "\nRun /updateprice to try again."
+        )
+        return
+
+    # Full replacement: no mandatory package list and no Double CP entries.
+    await replace_category_a_prices(normal_prices, {})
+    CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+    await message.reply_text(
+        "✅ <b>Category A prices updated successfully!</b>\n"
+        f"Normal CP: {len(normal_prices)} entries saved\n"
+        "Double CP: Disabled (0 entries)\n"
+        "Only the packages and prices you sent were saved.\n"
+        "Category B was not changed.",
+        parse_mode="HTML"
+    )
 
 
 async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
