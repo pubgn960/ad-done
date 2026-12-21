@@ -396,22 +396,46 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
 
     logger.info(f"[DETECTOR] Initial account identifier detected: {detection_reason}")
 
-    # Strict validation remains mandatory: supported CP package and login credentials.
-    validated = validate_order_fields(text_content)
-    if not validated:
-        logger.info(
-            f"[DETECTOR] Strict validation failed for message {message.message_id}. Ignored."
-        )
-        return
+    # Determine Group Category before validation so Category B can accept identifier-only orders.
+    category = CLIENT_GROUPS_CACHE.get(chat.id, "A")
 
-    email = validated["email"]
-    package_desc = validated["package"]
-    login_method = validated.get("login_method", "Activision")
+    if category == "B":
+        email = extract_email(text_content)
+        country_phone = re.search(r"(?<!\w)\+\d{8,15}(?!\d)", text_content)
+        is_facebook = bool(re.search(r"\b(?:facebook|fb)\b", text_content, re.IGNORECASE))
+        if not email and country_phone and is_facebook:
+            email = country_phone.group(0)
+            login_method = "Facebook"
+        elif email:
+            login_method = "Facebook" if is_facebook else "Activision"
+        else:
+            logger.info(f"[DETECTOR] Category B message {message.message_id} ignored: valid email or Facebook country-code phone required.")
+            return
+
+        extracted_package = extract_valid_cp_package(text_content)
+        package_desc = extracted_package or (
+            "Facebook (CP Not Specified)" if login_method == "Facebook"
+            else "Email Only (CP Not Specified)"
+        )
+        validated = {
+            "email": email,
+            "package": package_desc,
+            "order_type": "package" if extracted_package else "identifier_only",
+            "login_method": login_method,
+            "packages": extract_order_cp_packages(text_content),
+        }
+    else:
+        # Category A strict validation is intentionally unchanged.
+        validated = validate_order_fields(text_content)
+        if not validated:
+            logger.info(f"[DETECTOR] Strict validation failed for message {message.message_id}. Ignored.")
+            return
+        email = validated["email"]
+        package_desc = validated["package"]
+        login_method = validated.get("login_method", "Activision")
+
     logger.info(f"[DETECTOR] Valid {login_method} {validated['order_type']} order detected: account={email}, package={package_desc}")
     logger.info(f"[PARSER] Package: {package_desc}")
-
-    # Determine Group Category ('A' or 'B')
-    category = CLIENT_GROUPS_CACHE.get(chat.id, "A")
 
     # Check Duplicate Pending Order
     existing_pending = await get_pending_order_by_email(email)
@@ -698,28 +722,38 @@ async def duplicate_order_callback_handler(update: Update, context: ContextTypes
     package_desc = dup_order_record.package or ""
 
     if action == "dup_confirm":
-        # Shared strict validation before creating a duplicate order (works identically for Activision & Facebook)
-        validated_dup = validate_order_fields(f"{email or ''} {package_desc or ''}")
-        if not validated_dup:
-            # Check if email is an existing valid Facebook phone/username and package is valid
-            extracted_pkg = extract_valid_cp_package(package_desc)
-            if email and is_valid_phone_or_username(email) and extracted_pkg:
+        # Determine category first: Category B permits valid email or Facebook country-code phone without CP.
+        category = CLIENT_GROUPS_CACHE.get(client_chat_id, "A") if client_chat_id else "A"
+        validated_dup = None
+        if category == "B":
+            is_email = bool(extract_email(email or ""))
+            is_country_phone = bool(re.fullmatch(r"\+\d{8,15}", (email or "").strip()))
+            if is_email or is_country_phone:
                 validated_dup = {
                     "email": email,
-                    "package": extracted_pkg,
-                    "order_type": "double_cp" if "double cp" in extracted_pkg.lower() else "normal_cp",
-                    "login_method": "Facebook",
+                    "package": package_desc or "Email Only (CP Not Specified)",
+                    "order_type": "identifier_only",
+                    "login_method": "Facebook" if is_country_phone else "Activision",
+                    "packages": extract_order_cp_packages(package_desc),
                 }
+        else:
+            # Category A shared strict validation remains unchanged.
+            validated_dup = validate_order_fields(f"{email or ''} {package_desc or ''}")
+            if not validated_dup:
+                extracted_pkg = extract_valid_cp_package(package_desc)
+                if email and is_valid_phone_or_username(email) and extracted_pkg:
+                    validated_dup = {
+                        "email": email,
+                        "package": extracted_pkg,
+                        "order_type": "double_cp" if "double cp" in extracted_pkg.lower() else "normal_cp",
+                        "login_method": "Facebook",
+                    }
         if not validated_dup:
             logger.warning(f"[CLIENT] Duplicate confirm blocked: invalid email/package on Order #{order_id}.")
             return
         email = validated_dup["email"]
         package_desc = validated_dup["package"]
-        # Customer pressed ✅ Place Again - Execute exact workflow of a brand new order
         logger.info(f"[CLIENT] Customer pressed 'Place Again' for email '{email}'. Creating new Order...")
-
-        # Determine Group Category ('A' or 'B')
-        category = CLIENT_GROUPS_CACHE.get(client_chat_id, "A") if client_chat_id else "A"
 
         if category == "B":
             # Create brand new Order with status 'Pending Approval'
