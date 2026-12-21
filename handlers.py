@@ -2241,9 +2241,7 @@ async def pending_reminder_callback_handler(update: Update, context: ContextType
             text=(
                 f"⏰ <b>Pending Order Reminder</b>\n"
                 f"Order: <code>#{order.id}</code>\n"
-                f"Client Group: <code>{order.client_chat_id}</code>\n"
-                f"Email: <code>{html.escape(order.email or 'N/A')}</code>\n"
-                "Please process this order and update its status."
+                f"Email: <code>{html.escape(order.email or 'N/A')}</code>"
             ),
             parse_mode="HTML",
             reply_to_message_id=order.loader_message_id
