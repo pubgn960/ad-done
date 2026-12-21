@@ -2152,26 +2152,113 @@ async def setup_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 # ==========================================
 
 async def pending_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handles /pending command listing all pending orders."""
+    """Show only this Client Group's Category A orders still awaiting delivery."""
     if not await check_admin_permission(update):
         return
 
-    pending = await get_pending_orders()
-    if not pending:
-        await update.effective_message.reply_text("✅ No pending orders! All orders delivered.")
+    message = update.effective_message
+    chat = update.effective_chat
+    if not message or not chat:
         return
 
-    details = [f"⏳ <b>Pending Orders ({len(pending)})</b>:\n"]
-    for idx, order in enumerate(pending[:15], 1):
-        created_str = order.created_at.strftime("%Y-%m-%d %H:%M UTC")
-        email_escaped = html.escape(order.email)
+    is_client_group = (
+        chat.id == BOT_SETTINGS.get("source_group_id")
+        or chat.id in CLIENT_GROUPS_CACHE
+    )
+    category = CLIENT_GROUPS_CACHE.get(chat.id, "A")
+    if not is_client_group or category != "A":
+        await message.reply_text("⚠️ /pending sirf Category A Client Group mein available hai.")
+        return
+
+    all_pending = await get_pending_orders()
+    pending = [
+        order for order in all_pending
+        if order.client_chat_id == chat.id
+        and order.category == "A"
+        and order.status == "Pending"
+        and order.loader_group_id
+        and order.loader_message_id
+    ]
+
+    if not pending:
+        await message.reply_text("✅ Is group mein koi pending order nahi. All orders delivered!")
+        return
+
+    await message.reply_text(f"⏳ <b>Pending Orders: {len(pending)}</b>", parse_mode="HTML")
+    for idx, order in enumerate(pending, 1):
+        created_str = order.created_at.strftime("%Y-%m-%d %H:%M UTC") if order.created_at else "N/A"
+        email_escaped = html.escape(order.email or "N/A")
         pkg_escaped = html.escape(order.package or "Standard Package")
-        details.append(f"{idx}. Order <code>#{order.id}</code> | Email: <code>{email_escaped}</code>\n    Package: <i>{pkg_escaped}</i> | Created: <code>{created_str}</code>")
+        text = (
+            f"<b>#{idx} Pending</b>\n"
+            f"Order: <code>#{order.id}</code>\n"
+            f"Email: <code>{email_escaped}</code>\n"
+            f"Package: <i>{pkg_escaped}</i>\n"
+            f"Since: <code>{created_str}</code>"
+        )
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("🔔 Reminder", callback_data=f"pending_remind:{order.id}")
+        ]])
+        await message.reply_text(text, parse_mode="HTML", reply_markup=keyboard)
 
-    if len(pending) > 15:
-        details.append(f"\n... and {len(pending) - 15} more pending order(s).")
 
-    await update.effective_message.reply_text("\n".join(details), parse_mode="HTML")
+async def pending_reminder_callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Send a reminder to the exact loader group for one pending order."""
+    query = update.callback_query
+    if not query:
+        return
+    if not is_super_admin(query.from_user.id):
+        await query.answer("⛔ Only Super Admin can send pending reminders.", show_alert=True)
+        return
+
+    try:
+        order_id = int(query.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await query.answer("Invalid order reference.", show_alert=True)
+        return
+
+    order = await get_order_by_id(order_id)
+    if not order:
+        await query.answer("Order not found.", show_alert=True)
+        return
+    if query.message.chat_id != order.client_chat_id:
+        await query.answer("This reminder belongs to another Client Group.", show_alert=True)
+        return
+    if order.category != "A" or order.status != "Pending":
+        await query.answer("This order is no longer pending.", show_alert=True)
+        try:
+            await query.edit_message_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        return
+    if not order.loader_group_id or not order.loader_message_id:
+        await query.answer("Loader order message is not linked.", show_alert=True)
+        return
+
+    try:
+        await context.bot.send_message(
+            chat_id=order.loader_group_id,
+            text=(
+                f"⏰ <b>Pending Order Reminder</b>\n"
+                f"Order: <code>#{order.id}</code>\n"
+                f"Client Group: <code>{order.client_chat_id}</code>\n"
+                f"Email: <code>{html.escape(order.email or 'N/A')}</code>\n"
+                "Please process this order and update its status."
+            ),
+            parse_mode="HTML",
+            reply_to_message_id=order.loader_message_id
+        )
+    except TelegramError:
+        logger.exception("[PENDING] Failed to send loader reminder for Order #%s.", order.id)
+        await query.answer("Reminder could not be sent to loader group.", show_alert=True)
+        return
+
+    await query.answer("Reminder sent to loader group.")
+    try:
+        await query.edit_message_reply_markup(reply_markup=None)
+    except TelegramError:
+        logger.debug("[PENDING] Could not remove reminder button for Order #%s.", order.id)
+
 
 
 async def delivered_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
