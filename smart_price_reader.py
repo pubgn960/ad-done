@@ -85,7 +85,13 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
         if tier:
             key = int(tier.group(1))
             entry = offers.setdefault(key, {"account_cp": key, "details": [], "price": None})
-            if pending_offer_price is not None and entry["price"] is None:
+            inline_price = re.search(r"(?:→|➜|->|=|:)\s*\$?\s*(\d+(?:\.\d{1,2})?)", line)
+            if entry["price"] is None and inline_price:
+                try:
+                    entry["price"] = _money(inline_price.group(1))
+                except ValueError:
+                    warnings.append(f"Invalid offer price: {line}")
+            elif pending_offer_price is not None and entry["price"] is None:
                 entry["price"] = pending_offer_price
                 pending_offer_price = None
             if line not in entry["details"]:
