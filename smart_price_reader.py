@@ -60,10 +60,10 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
         if tier and (section == "bonus" or "account" in low or "offer" in low):
             key = int(tier.group(1))
             entry = offers.setdefault(key, {"account_cp": key, "details": [], "price": None})
-            price_match = re.search(r"(?:price|for|→|➜|->|=|:)\s*\$?\s*(\d+(?:\.\d{1,2})?)", line, re.I)
+            price_match = re.search(r"(?:price\s*[:=]?\s*|for\s*|→|➜|->|=|:)\s*\$?\s*(\d+(?:\.\d{1,2})?)|\$\s*(\d+(?:\.\d{1,2})?)", line, re.I)
             if price_match:
                 try:
-                    entry["price"] = _money(price_match.group(1))
+                    entry["price"] = _money(price_match.group(1) or price_match.group(2))
                 except ValueError:
                     warnings.append(f"Unrecognized offer price: {line}")
             detail = line
