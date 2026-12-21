@@ -73,7 +73,8 @@ from handlers import (
     turn_off_command,
     updateprice_command,
     getprice_command,
-    category_a_price_update_text_handler
+    category_a_price_update_text_handler,
+    smart_price_review_callback_handler
 )
 
 # Initialize application logging
@@ -246,6 +247,7 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(duplicate_order_callback_handler, pattern="^dup_"))
     application.add_handler(CallbackQueryHandler(category_b_approval_callback_handler, pattern="^catb_"))
     application.add_handler(CallbackQueryHandler(price_callback_handler, pattern="^price_"))
+    application.add_handler(CallbackQueryHandler(smart_price_review_callback_handler, pattern="^smartprice_"))
     application.add_handler(CallbackQueryHandler(package_selection_callback_handler, pattern="^pkg_"))
     application.add_handler(CallbackQueryHandler(client_cancel_callback_handler, pattern="^clientcancel_"))
     application.add_handler(CallbackQueryHandler(pending_reminder_callback_handler, pattern="^pending_remind:"))
