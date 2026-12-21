@@ -61,7 +61,7 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
             result["account_type"] = "Facebook"
 
         if "password" in low and re.search(r"change|update|reset", low):
-            result["password_instruction"] = re.sub(r"^[^\\w]+", "", line).strip()
+            result["password_instruction"] = re.sub(r"^[^A-Za-z0-9]+", "", line).strip()
             continue
 
         if re.search(r"\b(cp\s*prices?|normal\s*cp|regular\s*cp)\b", low):
