@@ -55,7 +55,8 @@ from handlers import (
     resend_command,
     delete_command,
     stats_command,
-    pending_command,\n    pending_reminder_callback_handler,
+    pending_command,
+    pending_reminder_callback_handler,
     delivered_command,
     export_command,
     backup_command,
@@ -246,7 +247,8 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(category_b_approval_callback_handler, pattern="^catb_"))
     application.add_handler(CallbackQueryHandler(price_callback_handler, pattern="^price_"))
     application.add_handler(CallbackQueryHandler(package_selection_callback_handler, pattern="^pkg_"))
-    application.add_handler(CallbackQueryHandler(client_cancel_callback_handler, pattern="^clientcancel_"))\n    application.add_handler(CallbackQueryHandler(pending_reminder_callback_handler, pattern="^pending_remind:"))
+    application.add_handler(CallbackQueryHandler(client_cancel_callback_handler, pattern="^clientcancel_"))
+    application.add_handler(CallbackQueryHandler(pending_reminder_callback_handler, pattern="^pending_remind:"))
 
     # Capture Category A bulk price-list replies before other text workflows.
     application.add_handler(
