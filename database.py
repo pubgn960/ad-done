@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import joinedload
 
 from config import Config
-from models import Base, Order, OrderPackage, DeliveryBatch, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, ClientLedger, LedgerEntry
+from models import Base, Order, OrderPackage, DeliveryBatch, Image, Settings, AuthorizedUser, ClientGroup, Loader, CategoryAPrice, CategoryAPriceAnnouncement, ClientLedger, LedgerEntry
 
 logger = logging.getLogger(__name__)
 
@@ -1359,3 +1359,32 @@ async def replace_category_a_prices(normal_prices: Dict[int, str], double_prices
         )
         await session.commit()
     logger.info("[PRICE] Replaced Category A catalog: %s normal, %s double entries", len(normal_prices), len(double_prices))
+
+
+# ==========================================
+# Category A Smart Price Announcement
+# ==========================================
+
+async def get_category_a_announcement_settings() -> Dict[str, Any]:
+    """Return saved bonus offers and delivery information."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(CategoryAPriceAnnouncement).where(CategoryAPriceAnnouncement.id == 1))
+        row = result.scalar_one_or_none()
+        if row is None:
+            return {"bonus_offers": [], "delivery_info": {}}
+        return {"bonus_offers": row.bonus_offers or [], "delivery_info": row.delivery_info or {}}
+
+
+async def replace_category_a_announcement_settings(bonus_offers: List[Dict[str, Any]], delivery_info: Dict[str, str]) -> None:
+    """Atomically replace only bonus offers and delivery info; normal CP catalog is separate."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(CategoryAPriceAnnouncement).where(CategoryAPriceAnnouncement.id == 1))
+        row = result.scalar_one_or_none()
+        if row is None:
+            row = CategoryAPriceAnnouncement(id=1, bonus_offers=bonus_offers, delivery_info=delivery_info)
+            session.add(row)
+        else:
+            row.bonus_offers = bonus_offers
+            row.delivery_info = delivery_info
+        await session.commit()
+    logger.info("[PRICE] Saved %s bonus offers and %s delivery entries", len(bonus_offers), len(delivery_info))

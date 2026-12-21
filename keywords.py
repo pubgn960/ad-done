@@ -1,36 +1,46 @@
 """
 Order Detection Keywords and CP Package Detector.
-Contains dedicated keyword definitions and CP package normalization for detecting customer orders in Client Group messages.
 """
 
 import re
 from typing import List, Tuple, Optional
 from config import Config
 
-# Initial order detection is based only on a complete email address or an
-# international phone number with an explicit country calling code.
 INTERNATIONAL_PHONE_RE = re.compile(
     r"(?<![A-Za-z0-9])\+(?:[1-9]\d{0,2})[ .()-]?(?:\d[ .()-]?){6,12}\d(?!\d)"
 )
 
 
 def contains_order_keyword(text: Optional[str]) -> Tuple[bool, Optional[str]]:
-    """
-    Detects the two permitted initial account identifiers:
-    - A complete email address, regardless of provider/domain/TLD.
-    - An international phone number with an explicit +country calling code.
-
-    CP amounts, passwords, generic words, and a plus sign alone never trigger detection.
-    Strict order validation (including supported CP package checks) remains separate.
-    """
+    """Broad first-pass detection; strict validation happens in validate_order_fields."""
     if not text or is_calculation_summary(text):
         return False, None
 
-    # Use the shared universal email parser; do not maintain a domain whitelist.
-    from email_parser import extract_email
+    from email_parser import extract_email, extract_valid_cp_package, extract_facebook_account
+
+    normalized = normalize_cp_text(text)
+    cp_match = re.search(r"(?<![.\-+\d])\b(\d+)\s*CP\b(?![.\-+\d])", normalized, re.I)
+    if cp_match:
+        value = int(cp_match.group(1))
+        return True, (
+            f"cp_package:{value}" if value in Config.KNOWN_CP_PACKAGES
+            else f"unknown_cp_package:{value}"
+        )
+
     email = extract_email(text)
     if email:
+        package = extract_valid_cp_package(text)
+        if package:
+            value = re.search(r"\d+", package)
+            if value:
+                return True, f"cp_package:{value.group(0)}"
         return True, f"email:{email}"
+
+    # Facebook uses local phone numbers and usernames as well as international numbers.
+    if re.search(r"\b(?:facebook|fb)\b", text, re.I) and not re.search(r"\bactivision\b", text, re.I):
+        account = extract_facebook_account(text)
+        if account:
+            return True, f"facebook_account:{account}"
 
     phone_match = INTERNATIONAL_PHONE_RE.search(text)
     if phone_match:
@@ -38,63 +48,38 @@ def contains_order_keyword(text: Optional[str]) -> Tuple[bool, Optional[str]]:
         if 8 <= len(digits) <= 15:
             return True, f"international_phone:{phone_match.group(0).strip()}"
 
+    # Retain legacy labeled login formats; strict order validation still gates creation.
+    if re.search(r"(?im)^\s*(?:login|email|uid|user(?:name)?)\s*:\s*\S+", text):
+        return True, "login_identifier"
+
     return False, None
 
 
 def normalize_cp_text(text: Optional[str]) -> str:
-    """
-    Normalizes input text for CP package detection and parsing.
-    Handles:
-    - Escaped newlines ('\n' -> '\n')
-    - Comma removal in numbers ('12,000' -> '12000')
-    - 'k'/'K' notation ('12k' -> '12000', '10.8k' -> '10800')
-    - Standardizing spacing before CP suffix ('12000CP' -> '12000 CP')
-    """
+    """Normalize escaped newlines, comma-separated values, k notation and CP suffixes."""
     if not text:
         return ""
 
-    # 1. Unescape literal escaped newlines
-    normalized = text.replace("\n", "\n").replace("\r", "\r")
+    normalized = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n")
+    normalized = re.sub(r"(\d+),(\d{3})", r"\1\2", normalized)
 
-    # 2. Remove commas between digits (e.g. 12,000 -> 12000)
-    normalized = re.sub(r'(\d+),(\d{3})', r'\1\2', normalized)
-
-    # 3. Convert 'k'/'K' numbers (e.g. 12k -> 12000, 10.8k -> 10800, 12K cp -> 12000 CP)
     def k_replacer(match):
-        num_str = match.group(1)
         try:
-            val = float(num_str)
-            int_val = int(round(val * 1000))
-            return str(int_val)
+            return str(int(round(float(match.group(1)) * 1000)))
         except ValueError:
             return match.group(0)
 
-    normalized = re.sub(r'\b(\d+(?:\.\d+)?)\s*[kK]\b', k_replacer, normalized)
-
-    # 4. Standardize number + CP/cp (e.g. 12000CP -> 12000 CP, 12000cp -> 12000 CP)
-    normalized = re.sub(r'\b(\d+)\s*([cC][pP])\b', r'\1 CP', normalized)
-
+    normalized = re.sub(r"\b(\d+(?:\.\d+)?)\s*[kK]\b", k_replacer, normalized)
+    normalized = re.sub(r"\b(\d+)\s*([cC][pP])\b", r"\1 CP", normalized)
     return normalized
 
 
 def is_calculation_summary(text: Optional[str]) -> bool:
-    """
-    Detects if a message is a calculation summary message (e.g. balance/accounting updates posted by another bot).
-    Filters out messages containing patterns such as 'Previous Total:', 'Added:', and 'New Total:'
-    with flexible spacing, punctuation, and newlines.
-    """
+    """Detect accounting summaries so they are never treated as customer orders."""
     if not text:
         return False
-
     text_lower = text.lower()
-
-    # Search for key calculation summary field patterns
-    has_prev_total = bool(re.search(r'\bprev(?:ious)?\s*total', text_lower))
-    has_added = bool(re.search(r'\badded\b', text_lower))
-    has_new_total = bool(re.search(r'\bnew\s*total', text_lower))
-
-    # Match when all 3 calculation summary fields are present, OR when prev_total + new_total are present
-    if (has_prev_total and has_added and has_new_total) or (has_prev_total and has_new_total):
-        return True
-
-    return False
+    has_prev_total = bool(re.search(r"\bprev(?:ious)?\s*total", text_lower))
+    has_added = bool(re.search(r"\badded\b", text_lower))
+    has_new_total = bool(re.search(r"\bnew\s*total", text_lower))
+    return (has_prev_total and has_added and has_new_total) or (has_prev_total and has_new_total)

@@ -128,6 +128,15 @@ class CategoryAPrice(Base):
     price: Mapped[str] = mapped_column(String(50), nullable=False)
 
 
+class CategoryAPriceAnnouncement(Base):
+    """Persisted bonus account offers and delivery information for Category A."""
+    __tablename__ = "category_a_price_announcement"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    bonus_offers: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    delivery_info: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
 class Order(Base):
     """
     Represents an Order record in the two-group reply-based workflow.
