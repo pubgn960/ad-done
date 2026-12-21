@@ -383,7 +383,16 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
         logger.info(f"[CLIENT] Calculation summary message ignored. Message ID: {message.message_id}")
         return
 
-    # Strict Order Validation: Valid Activision (email) OR Facebook (account + password) with supported CP package
+    # Initial detection: complete email OR international phone with country code.
+    # CP/password/plus-sign-only messages must not trigger order processing.
+    detected, detection_reason = contains_order_keyword(text_content)
+    if not detected:
+        logger.debug(f"[DETECTOR] No account identifier found in message {message.message_id}. Ignored.")
+        return
+
+    logger.info(f"[DETECTOR] Initial account identifier detected: {detection_reason}")
+
+    # Strict validation remains mandatory: supported CP package and login credentials.
     validated = validate_order_fields(text_content)
     if not validated:
         logger.info(

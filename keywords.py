@@ -7,28 +7,38 @@ import re
 from typing import List, Tuple, Optional
 from config import Config
 
-# Dedicated order detection keywords (case-insensitive)
-ORDER_KEYWORDS: List[str] = [
-    ".com",
-    ".co",
-    ".net",
-    ".org",
-    ".pk",
-    ".io",
-    ".gg",
-    ".ru",
-    "gmail",
-    "gma",
-    "hotmail",
-    "hotmail.com",
-    "outlook",
-    "outlook.com",
-    "yahoo",
-    "icloud",
-    "proton",
-    "+",
-    "email"
-]
+# Initial order detection is based only on a complete email address or an
+# international phone number with an explicit country calling code.
+INTERNATIONAL_PHONE_RE = re.compile(
+    r"(?<![A-Za-z0-9])\\+(?:[1-9]\\d{0,2})[ .()-]?(?:\\d[ .()-]?){6,12}\\d(?!\\d)"
+)
+
+
+def contains_order_keyword(text: Optional[str]) -> Tuple[bool, Optional[str]]:
+    """
+    Detects the two permitted initial account identifiers:
+    - A complete email address, regardless of provider/domain/TLD.
+    - An international phone number with an explicit +country calling code.
+
+    CP amounts, passwords, generic words, and a plus sign alone never trigger detection.
+    Strict order validation (including supported CP package checks) remains separate.
+    """
+    if not text or is_calculation_summary(text):
+        return False, None
+
+    # Use the shared universal email parser; do not maintain a domain whitelist.
+    from email_parser import extract_email
+    email = extract_email(text)
+    if email:
+        return True, f"email:{email}"
+
+    phone_match = INTERNATIONAL_PHONE_RE.search(text)
+    if phone_match:
+        digits = re.sub(r"\\D", "", phone_match.group(0))
+        if 8 <= len(digits) <= 15:
+            return True, f"international_phone:{phone_match.group(0).strip()}"
+
+    return False, None
 
 
 def normalize_cp_text(text: Optional[str]) -> str:
