@@ -10,7 +10,7 @@ from config import Config
 # Initial order detection is based only on a complete email address or an
 # international phone number with an explicit country calling code.
 INTERNATIONAL_PHONE_RE = re.compile(
-    r"(?<![A-Za-z0-9])\\+(?:[1-9]\\d{0,2})[ .()-]?(?:\\d[ .()-]?){6,12}\\d(?!\\d)"
+    r"(?<![A-Za-z0-9])\+(?:[1-9]\d{0,2})[ .()-]?(?:\d[ .()-]?){6,12}\d(?!\d)"
 )
 
 
@@ -34,7 +34,7 @@ def contains_order_keyword(text: Optional[str]) -> Tuple[bool, Optional[str]]:
 
     phone_match = INTERNATIONAL_PHONE_RE.search(text)
     if phone_match:
-        digits = re.sub(r"\\D", "", phone_match.group(0))
+        digits = re.sub(r"\D", "", phone_match.group(0))
         if 8 <= len(digits) <= 15:
             return True, f"international_phone:{phone_match.group(0).strip()}"
 
@@ -45,7 +45,7 @@ def normalize_cp_text(text: Optional[str]) -> str:
     """
     Normalizes input text for CP package detection and parsing.
     Handles:
-    - Escaped newlines ('\\n' -> '\n')
+    - Escaped newlines ('\n' -> '\n')
     - Comma removal in numbers ('12,000' -> '12000')
     - 'k'/'K' notation ('12k' -> '12000', '10.8k' -> '10800')
     - Standardizing spacing before CP suffix ('12000CP' -> '12000 CP')
@@ -54,7 +54,7 @@ def normalize_cp_text(text: Optional[str]) -> str:
         return ""
 
     # 1. Unescape literal escaped newlines
-    normalized = text.replace("\\n", "\n").replace("\\r", "\r")
+    normalized = text.replace("\n", "\n").replace("\r", "\r")
 
     # 2. Remove commas between digits (e.g. 12,000 -> 12000)
     normalized = re.sub(r'(\d+),(\d{3})', r'\1\2', normalized)
