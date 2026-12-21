@@ -89,6 +89,8 @@ from database import (
     set_bot_active_status,
     get_category_a_prices,
     replace_category_a_prices,
+    get_category_a_announcement_settings,
+    replace_category_a_announcement_settings,
     post_category_a_ledger,
     get_client_ledger_balance,
     get_delivery_batch,
@@ -107,6 +109,8 @@ from utils import (
     get_db_type_name
 )
 
+from smart_price_reader import parse_price_announcement
+
 logger = logging.getLogger(__name__)
 
 # Temporary memory state for interactive /loaderadd step-by-step wizard (user_id -> session dict)
@@ -115,7 +119,7 @@ LOADER_ADD_SESSION: Dict[int, Dict[str, Any]] = {}
 # Temporary memory state for interactive price input workflow (order_id -> session dict)
 PRICE_INPUT_SESSION: Dict[int, Dict[str, Any]] = {}
 
-CATEGORY_A_PRICE_UPDATE_SESSION: Dict[int, bool] = {}
+CATEGORY_A_PRICE_UPDATE_SESSION: Dict[int, Dict[str, Any]] = {}
 
 # Cache for deduplicating status warning reply messages per media group (album)
 WARNED_MEDIA_GROUPS: Dict[str, bool] = {}
@@ -2566,183 +2570,136 @@ async def restore_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def getprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Displays only the currently saved Category A prices."""
-    normal_prices, double_prices = await get_category_a_prices()
-    lines = ["💰 <b>Current Category A Price List</b>", "", "<b>Normal CP</b>"]
+    """Display saved Category A CP prices, bonus offers, and delivery timings."""
+    normal_prices, _ = await get_category_a_prices()
+    extra = await get_category_a_announcement_settings()
+    lines = ["💰 <b>Current Category A Price List</b>", "", "<b>Normal CP Prices</b>"]
     for package in sorted(normal_prices, reverse=True):
-        lines.append(f"{package:,} CP → {normal_prices[package]}")
-    if double_prices:
-        lines.extend(["", "<b>Double CP</b>"])
-        for package in sorted(double_prices, key=lambda value: int(value.split("+")[0]), reverse=True):
-            lines.append(f"{package} → {double_prices[package]}")
+        lines.append(f"{package:,} CP → {html.escape(normal_prices[package])}")
+    lines.extend(["", "<b>Bonus Account Offers</b>"])
+    for offer in extra["bonus_offers"]:
+        price = html.escape(str(offer.get("price") or "Price not specified"))
+        lines.append(f'{offer.get("account_cp")} CP Account → {price}')
+        for detail in offer.get("details", []):
+            lines.append(f"  • {html.escape(str(detail))}")
+    lines.extend(["", "<b>Delivery Information</b>"])
+    for speed, detail in extra["delivery_info"].items():
+        lines.append(f"{html.escape(str(speed))}: {html.escape(str(detail))}")
+    lines.append("\nDouble CP: Disabled")
     await update.effective_message.reply_text("\n".join(lines), parse_mode="HTML")
 
 
 async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Starts the admin-only flexible Category A price update flow."""
+    """Start Smart Price Reader announcement intake for an admin."""
     if not await check_admin_permission(update):
         return
     user = update.effective_user
     if not user:
         return
-    CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = True
-    await update.effective_message.reply_text(
-        "💰 <b>Category A Price Update</b>\n\n"
-        "Reply with the prices you want to save. Only the packages you send will be saved.\n"
-        "Double CP is currently disabled. Do not include Double CP lines.\n\n"
-        "<b>Example:</b>\n"
-        "<code>Normal CP</code>\n"
-        "<code>10,800 CP → $82.5</code>\n"
-        "<code>5,040 CP → $41</code>\n"
-        "<code>2,400 CP → $21</code>\n"
-        "<code>Multiple Limited Stock</code>\n"
-        "<code>4,800 CP → $39.5</code>\n"
-        "<code>7,200 CP → $59</code>\n\n"
-        "⚠️ This replaces the complete Category A price list. Category B is unaffected.",
+    prompt = await update.effective_message.reply_text(
+        "💰 <b>Smart Price Reader</b>\n\n"
+        "Apna complete price announcement is message ka reply karke paste karein.\n"
+        "Bot Normal CP Prices, 10/20/30 CP Bonus Account Offers aur Fast/Normal/Slow Delivery Information extract karega.\n\n"
+        "Save karne se pehle preview aur confirmation milegi.\n"
+        "Double CP filhal disabled rahega.\n"
+        "⚠️ Koi missing price ya timing assume nahi ki jayegi.",
         parse_mode="HTML"
     )
+    CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = {"prompt_message_id": prompt.message_id}
 
 
 async def category_a_price_update_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Validates and atomically saves exactly the Normal CP prices supplied by the admin."""
+    """Parse a complete announcement and show a confirmation preview; never save on intake."""
     message, user = update.effective_message, update.effective_user
     if not message or not user or user.id not in CATEGORY_A_PRICE_UPDATE_SESSION:
         return
     if not is_admin(user.id):
         CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
         return
-    if not message.reply_to_message:
+    session = CATEGORY_A_PRICE_UPDATE_SESSION[user.id]
+    if not message.reply_to_message or message.reply_to_message.message_id != session["prompt_message_id"]:
         return
 
-    normal_prices: Dict[int, str] = {}
-    errors = []
-    for raw_line in (message.text or "").splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        # Section headings such as "Normal CP" and "Multiple Limited Stock" are allowed.
-        if not re.search(r"\d", line):
-            continue
-        match = re.fullmatch(
-            r"([\d,]+)\s*(?:CP)?\s*(?:→|->|=|:)\s*\$?([0-9]+(?:\.[0-9]{1,2})?)",
-            line,
-            re.IGNORECASE
-        )
-        if not match:
-            errors.append(line)
-            continue
-        package_text, amount = match.groups()
-        try:
-            package = int(package_text.replace(",", ""))
-        except ValueError:
-            errors.append(line)
-            continue
-        if package <= 0 or package in normal_prices:
-            errors.append(line)
-            continue
-        normal_prices[package] = "$" + amount
-
-    if errors or not normal_prices:
+    draft = parse_price_announcement(message.text or "")
+    if not (draft["normal_prices"] or draft["bonus_offers"] or draft["delivery_info"]):
+        await message.reply_text("❌ Koi supported price, offer ya delivery detail extract nahi hui. /updateprice dobara use karein.")
         CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
-        details = "Invalid/duplicate lines: " + ", ".join(errors) if errors else "No valid Normal CP price entries found."
-        await message.reply_text(
-            "❌ Price list was not saved.\n" + details + "\nRun /updateprice to try again."
-        )
         return
 
-    # Full replacement: no mandatory package list and no Double CP entries.
-    await replace_category_a_prices(normal_prices, {})
+    CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = {"draft": draft}
+    lines = ["🔎 <b>SMART PRICE READER — REVIEW</b>", ""]
+    lines.append("<b>Normal CP Prices</b>")
+    if draft["normal_prices"]:
+        for cp, price in sorted(draft["normal_prices"].items(), reverse=True):
+            lines.append(f"{cp:,} CP → {html.escape(price)}")
+    else:
+        lines.append("No new Normal CP prices found — existing catalog will remain unchanged.")
+    lines.extend(["", "<b>Bonus Account Offers</b>"])
+    if draft["bonus_offers"]:
+        for offer in draft["bonus_offers"]:
+            price = html.escape(offer["price"] or "Not specified")
+            lines.append(f'{offer["account_cp"]} CP Account → {price}')
+            for detail in offer["details"]:
+                lines.append(f"  • {html.escape(detail)}")
+    else:
+        lines.append("No bonus offers found — existing offers will remain unchanged.")
+    lines.extend(["", "<b>Delivery Information</b>"])
+    if draft["delivery_info"]:
+        for speed, detail in draft["delivery_info"].items():
+            lines.append(f"{html.escape(speed)}: {html.escape(detail)}")
+    else:
+        lines.append("No delivery timings found — existing timings will remain unchanged.")
+    if draft["warnings"]:
+        lines.extend(["", "<b>Review Notes</b>"])
+        lines.extend(f"• {html.escape(warning)}" for warning in draft["warnings"])
+    lines.extend(["", "⚠️ Double CP is disabled. Nothing has been saved yet."])
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Confirm & Save", callback_data="smartprice_confirm"),
+        InlineKeyboardButton("❌ Cancel", callback_data="smartprice_cancel")
+    ]])
+    await message.reply_text("\n".join(lines), parse_mode="HTML", reply_markup=keyboard)
+
+
+async def smart_price_review_callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Persist the reviewed draft only after an authorized admin confirms."""
+    query = update.callback_query
+    if not query:
+        return
+    user = query.from_user
+    if not user or not is_admin(user.id):
+        await query.answer("Not authorized.", show_alert=True)
+        return
+    session = CATEGORY_A_PRICE_UPDATE_SESSION.get(user.id)
+    if not session or "draft" not in session:
+        await query.answer("Preview expired. Run /updateprice again.", show_alert=True)
+        return
+    if query.data == "smartprice_cancel":
+        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
+        await query.answer("Cancelled.")
+        await query.edit_message_text("❌ Price announcement cancelled. No changes saved.")
+        return
+    if query.data != "smartprice_confirm":
+        await query.answer()
+        return
+
+    draft = session["draft"]
+    if draft["normal_prices"]:
+        _, current_double = await get_category_a_prices()
+        await replace_category_a_prices(draft["normal_prices"], {})
+    if draft["bonus_offers"] or draft["delivery_info"]:
+        current = await get_category_a_announcement_settings()
+        offers = draft["bonus_offers"] if draft["bonus_offers"] else current["bonus_offers"]
+        delivery = draft["delivery_info"] if draft["delivery_info"] else current["delivery_info"]
+        await replace_category_a_announcement_settings(offers, delivery)
+
     CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
-    await message.reply_text(
-        "✅ <b>Category A prices updated successfully!</b>\n"
-        f"Normal CP: {len(normal_prices)} entries saved\n"
-        "Double CP: Disabled (0 entries)\n"
-        "Only the packages and prices you sent were saved.\n"
-        "Category B was not changed.",
-        parse_mode="HTML"
-    )
-
-
-async def updateprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Starts the admin-only Category A bulk price update flow."""
-    if not await check_admin_permission(update):
-        return
-    user = update.effective_user
-    if not user:
-        return
-    CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = True
-    await update.effective_message.reply_text(
-        "💰 <b>Category A Price Update</b>\n\n"
-        "Reply to this message with the complete price list. Use this format:\n"
-        "<code>Normal</code>\n"
-        "<code>10800 82.5</code>\n<code>5040 41.5</code>\n<code>2400 21</code>\n"
-        "<code>880 9.5</code>\n<code>420 5</code>\n<code>80 1</code>\n\n"
-        "<code>Double</code>\n"
-        "<code>8000+8000 82.5</code>\n<code>4000+4000 41.5</code>\n"
-        "<code>2000+2000 21</code>\n<code>800+800 9.5</code>\n<code>400+400 5</code>\n<code>80+80 1</code>\n\n"
-        "⚠️ A valid list replaces the full Category A catalog. Category B is unaffected.",
-        parse_mode="HTML"
-    )
-
-
-async def category_a_price_update_text_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Validates and saves a complete Category A catalog sent as a reply to /updateprice."""
-    message, user = update.effective_message, update.effective_user
-    if not message or not user or user.id not in CATEGORY_A_PRICE_UPDATE_SESSION:
-        return
-    if not is_admin(user.id):
-        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
-        return
-    if not message.reply_to_message:
-        return
-
-    normal_prices: Dict[int, str] = {}
-    double_prices: Dict[str, str] = {}
-    supported_normal = {10800, 5040, 2400, 880, 420, 80}
-    supported_double = {"8000+8000", "4000+4000", "2000+2000", "800+800", "400+400", "80+80"}
-    errors = []
-    for raw_line in (message.text or "").splitlines():
-        line = raw_line.strip()
-        if not line or line.lower() in {"normal", "normal cp", "double", "double cp", "category a"}:
-            continue
-        match = re.fullmatch(r"(\d+(?:\+\d+)?)\s*(?:cp)?\s*(?:→|->|=|:|\s)\s*\$?([0-9]+(?:\.[0-9]{1,2})?)", line, re.IGNORECASE)
-        if not match:
-            errors.append(line)
-            continue
-        package, amount = match.groups()
-        price = "$" + amount
-        if "+" in package:
-            if package not in supported_double or package in double_prices:
-                errors.append(line)
-            else:
-                double_prices[package] = price
-        else:
-            key = int(package)
-            if key not in supported_normal or key in normal_prices:
-                errors.append(line)
-            else:
-                normal_prices[key] = price
-
-    missing_normal = supported_normal - set(normal_prices)
-    missing_double = supported_double - set(double_prices)
-    if errors or missing_normal or missing_double:
-        CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
-        details = []
-        if errors:
-            details.append("Invalid/duplicate lines: " + ", ".join(errors))
-        if missing_normal:
-            details.append("Missing Normal packages: " + ", ".join(map(str, sorted(missing_normal, reverse=True))))
-        if missing_double:
-            details.append("Missing Double packages: " + ", ".join(sorted(missing_double, key=len, reverse=True)))
-        await message.reply_text("❌ Price list was not saved.\n" + "\n".join(details) + "\nRun /updateprice to try again.")
-        return
-
-    await replace_category_a_prices(normal_prices, double_prices)
-    CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
-    await message.reply_text(
-        "✅ <b>Category A prices updated successfully!</b>\n"
-        f"Normal CP: {len(normal_prices)} entries\nDouble CP: {len(double_prices)} entries\n"
-        "Category B was not changed.",
+    await query.answer("Saved successfully.")
+    await query.edit_message_text(
+        "✅ <b>Price announcement saved successfully.</b>\n"
+        f"Normal CP prices: {len(draft['normal_prices'])} extracted\n"
+        f"Bonus offers: {len(draft['bonus_offers'])} extracted\n"
+        f"Delivery entries: {len(draft['delivery_info'])} extracted\n"
+        "Double CP: Disabled\nCategory B: Unchanged.",
         parse_mode="HTML"
     )
 
