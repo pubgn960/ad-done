@@ -2576,12 +2576,16 @@ async def getprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     lines = ["💰 <b>Current Category A Price List</b>", "", "<b>Normal CP Prices</b>"]
     for package in sorted(normal_prices, reverse=True):
         lines.append(f"{package:,} CP → {html.escape(normal_prices[package])}")
+    if extra["delivery_info"].get("Account Type"):
+        lines.append("Account Type: " + html.escape(str(extra["delivery_info"]["Account Type"])))
     lines.extend(["", "<b>Bonus Account Offers</b>"])
     for offer in extra["bonus_offers"]:
         price = html.escape(str(offer.get("price") or "Price not specified"))
         lines.append(f'{offer.get("account_cp")} CP Account → {price}')
         for detail in offer.get("details", []):
             lines.append(f"  • {html.escape(str(detail))}")
+    if extra["delivery_info"].get("Password Instruction"):
+        lines.append("🔐 " + html.escape(str(extra["delivery_info"]["Password Instruction"])))
     lines.extend(["", "<b>Delivery Information</b>"])
     for speed, detail in extra["delivery_info"].items():
         lines.append(f"{html.escape(str(speed))}: {html.escape(str(detail))}")
@@ -2628,6 +2632,8 @@ async def category_a_price_update_text_handler(update: Update, context: ContextT
 
     CATEGORY_A_PRICE_UPDATE_SESSION[user.id] = {"draft": draft}
     lines = ["🔎 <b>SMART PRICE READER — REVIEW</b>", ""]
+    if draft.get("account_type"):
+        lines.append("Account Type: " + html.escape(draft["account_type"]))
     lines.append("<b>Normal CP Prices</b>")
     if draft["normal_prices"]:
         for cp, price in sorted(draft["normal_prices"].items(), reverse=True):
@@ -2649,6 +2655,8 @@ async def category_a_price_update_text_handler(update: Update, context: ContextT
             lines.append(f"{html.escape(speed)}: {html.escape(detail)}")
     else:
         lines.append("No delivery timings found — existing timings will remain unchanged.")
+    if draft.get("password_instruction"):
+        lines.extend(["", "🔐 " + html.escape(draft["password_instruction"])])
     if draft["warnings"]:
         lines.extend(["", "<b>Review Notes</b>"])
         lines.extend(f"• {html.escape(warning)}" for warning in draft["warnings"])
@@ -2690,6 +2698,10 @@ async def smart_price_review_callback_handler(update: Update, context: ContextTy
         current = await get_category_a_announcement_settings()
         offers = draft["bonus_offers"] if draft["bonus_offers"] else current["bonus_offers"]
         delivery = draft["delivery_info"] if draft["delivery_info"] else current["delivery_info"]
+        if draft.get("account_type"):
+            delivery["Account Type"] = draft["account_type"]
+        if draft.get("password_instruction"):
+            delivery["Password Instruction"] = draft["password_instruction"]
         await replace_category_a_announcement_settings(offers, delivery)
 
     CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
