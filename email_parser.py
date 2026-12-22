@@ -253,6 +253,11 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
             value = int(match.group(1))
         except ValueError:
             continue
+        # Ignore descriptive totals attached to a detected Double CP combination.
+        line_start = normalized.rfind("\n", 0, start) + 1
+        prefix_on_line = normalized[line_start:start]
+        if re.search(r"\btotal\s*:?\s*$", prefix_on_line, re.IGNORECASE):
+            continue
         # Explicit CP labels are authoritative even for newly introduced pack sizes.
         # Keep a sane upper bound to avoid treating arbitrary long IDs as CP quantities.
         if 0 < value <= 1000000:
