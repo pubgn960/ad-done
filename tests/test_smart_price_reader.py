@@ -65,6 +65,17 @@ class SmartPriceReaderTests(unittest.TestCase):
         draft = parse_price_announcement("CP Prices\n10800 CP → $82.5\nDouble CP 8000+8000 → $82.5")
         self.assertEqual(draft["normal_prices"], {10800: "$82.5"})
 
+    def test_google_multiple_packs_trailing_dollar_format(self):
+        announcement = """Google Multiple Packs\n4800 cp 39.00$\n7200 cp 58.00$\n9600 cp 77.00$\n12000 cp 96.00$\n14400 cp 115.00$\n16800 cp 134.00$\n19200 cp 152.00$\n24000 cp 182.00$"""
+        draft = parse_price_announcement(announcement)
+        self.assertEqual(draft["normal_prices"], {
+            24000: "$182", 19200: "$152", 16800: "$134", 14400: "$115",
+            12000: "$96", 9600: "$77", 7200: "$58", 4800: "$39",
+        })
+        # No delivery timing was supplied, so the parser must not invent one.
+        self.assertEqual(draft["delivery_info"], {})
+        self.assertIn("No explicit delivery timing was found.", draft["warnings"])
+
     def test_empty_announcement_returns_warnings(self):
         draft = parse_price_announcement("")
         self.assertFalse(draft["normal_prices"])
