@@ -9,7 +9,8 @@ CP_PRICE_RE = re.compile(
     r"(?P<cp>[\d,]+)\s*(?:CP)?\s*(?:→|➜|->|=|:)\s*\$?\s*(?P<price>\d+(?:\.\d{1,2})?)",
     re.I,
 )
-CP_SPACE_PRICE_RE = re.compile(r"(?P<cp>[\\d,]+)\\s*CP\\s+(?:\\$\\s*)?(?P<price>\\d+(?:\\.\\d{1,2})?)\\s*\\$?", re.I)\nBONUS_TIER_RE = re.compile(r"(?<!\d)(10|20|30)\s*CP\s*(?:accounts?|accs?)?\b", re.I)
+CP_SPACE_PRICE_RE = re.compile(r"(?P<cp>[\d,]+)\s*CP\s+(?:\$\s*)?(?P<price>\d+(?:\.\d{1,2})?)\s*\$?", re.I)
+BONUS_TIER_RE = re.compile(r"(?<!\d)(10|20|30)\s*CP\s*(?:accounts?|accs?)?\b", re.I)
 SPEED_RE = re.compile(r"\b(fast|normal|slow)\b", re.I)
 PRICE_ONLY_RE = re.compile(r"\bprice\s*[:=]?\s*\$?\s*(\d+(?:\.\d{1,2})?)\s*\$?", re.I)
 
