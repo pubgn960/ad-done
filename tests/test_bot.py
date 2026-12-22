@@ -361,6 +361,13 @@ class TestBotSettingsCache(unittest.IsolatedAsyncioTestCase):
 from keywords import contains_order_keyword, normalize_cp_text
 
 
+class TestFlexibleCPPackSizes(unittest.TestCase):
+    def test_explicit_unlisted_cp_sizes_are_extracted(self):
+        from email_parser import extract_order_cp_packages
+        packages = extract_order_cp_packages("4800 CP + 7200 cp + 9600 CP")
+        self.assertEqual([item["total_cp"] for item in packages], [4800, 7200, 9600])
+
+
 class TestKeywordDetector(unittest.TestCase):
     """Tests keyword-based and CP package-based order detection."""
 
