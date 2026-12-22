@@ -65,6 +65,23 @@ class SmartPriceReaderTests(unittest.TestCase):
         draft = parse_price_announcement("CP Prices\n10800 CP → $82.5\nDouble CP 8000+8000 → $82.5")
         self.assertEqual(draft["normal_prices"], {10800: "$82.5"})
 
+    def test_accepts_multiple_common_price_list_layouts(self):
+        samples = [
+            "Google Multiple Packs\n4800 cp 39.00$\n7200 cp 58.00$",
+            "CP Prices\n4800 CP → $39\n7200CP = 58$",
+            "Price List\n9600: $77\n12000 - 96$",
+            "Packs\n$115 for 14400 CP",
+        ]
+        expected = [
+            {4800: "$39", 7200: "$58"},
+            {4800: "$39", 7200: "$58"},
+            {9600: "$77", 12000: "$96"},
+            {14400: "$115"},
+        ]
+        for sample, prices in zip(samples, expected):
+            with self.subTest(sample=sample):
+                self.assertEqual(parse_price_announcement(sample)["normal_prices"], prices)
+
     def test_empty_announcement_returns_warnings(self):
         draft = parse_price_announcement("")
         self.assertFalse(draft["normal_prices"])

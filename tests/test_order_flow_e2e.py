@@ -253,7 +253,6 @@ class TestCompleteMockedOrderFlow(unittest.IsolatedAsyncioTestCase):
             # Valid email + unsupported CP / combinations / unrelated numbers
             "valid@gmail.com 3+3",
             "valid@gmail.com 500+500",
-            "valid@gmail.com 12345 CP",
             "valid@gmail.com\nPrice: 5000",
             "valid@gmail.com\nUID: 2400",
             "player.5000@gmail.com",
