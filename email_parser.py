@@ -253,7 +253,9 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
             value = int(match.group(1))
         except ValueError:
             continue
-        if value in Config.KNOWN_CP_PACKAGES:
+        # Explicit CP labels are authoritative even for newly introduced pack sizes.
+        # Keep a sane upper bound to avoid treating arbitrary long IDs as CP quantities.
+        if 0 < value <= 1000000:
             occupied.append((start, end))
             found.append((start, end, {
                 "package_type": "normal",
