@@ -7,9 +7,11 @@ from typing import Any
 
 CP_PRICE_PATTERNS = [
     # 4800 CP → $39, 4800cp = 39$, 4800: $39
-    re.compile(r"(?P<cp>[\d,]+)\s*(?:CP)?\s*(?:→|➜|->|=|:|-)\s*\$?\s*(?P<price>\d+(?:\.\d{1,2})?)\s*\$?", re.I),
+    re.compile(r"(?P<cp>[\d,]+)\s*(?:CP)?\s*(?:→|➜|->|=|:)\s*\$?\s*(?P<price>\d+(?:\.\d{1,2})?)\s*\$?", re.I),
     # 4800 cp 39.00$ (Google Multiple Packs)
     re.compile(r"(?P<cp>[\d,]+)\s*CP\s+(?:\$\s*)?(?P<price>\d+(?:\.\d{1,2})?)\s*\$?", re.I),
+    # 12000 - 96$ (dash form requires a trailing currency marker)
+    re.compile(r"(?P<cp>[\\d,]+)\\s*-\\s*\\$?(?P<price>\\d+(?:\\.\\d{1,2})?)\\s*\\$", re.I),
     # $39 for 4800 CP
     re.compile(r"\$?\s*(?P<price>\d+(?:\.\d{1,2})?)\s*\$?\s+for\s+(?P<cp>[\d,]+)\s*CP\b", re.I),
 ]
