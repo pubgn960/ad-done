@@ -74,7 +74,8 @@ from handlers import (
     updateprice_command,
     getprice_command,
     category_a_price_update_text_handler,
-    smart_price_review_callback_handler
+    smart_price_review_callback_handler,
+    loader_working_status_command
 )
 
 # Initialize application logging
@@ -132,6 +133,8 @@ async def post_init(application: Application) -> None:
         BotCommand("setup", "Setup Guide"),
         BotCommand("source", "Set Client Group"),
         BotCommand("delivery", "Set Loader Group"),
+        BotCommand("open", "Announce loaders are working"),
+        BotCommand("close", "Announce loaders are closed"),
         BotCommand("paymentgroup", "Set Payment Review Group"),
         BotCommand("updateprice", "Update Category A CP Prices"),
         BotCommand("getprice", "Show Category A CP Prices"),
@@ -201,6 +204,8 @@ def main() -> None:
     application.add_handler(CommandHandler("setup", setup_command))
     application.add_handler(CommandHandler("source", source_command))
     application.add_handler(CommandHandler("delivery", delivery_command))
+    application.add_handler(CommandHandler("open", loader_working_status_command))
+    application.add_handler(CommandHandler("close", loader_working_status_command))
     application.add_handler(CommandHandler("paymentgroup", paymentgroup_command))
     application.add_handler(CommandHandler("updateprice", updateprice_command))
     application.add_handler(CommandHandler("getprice", getprice_command))
