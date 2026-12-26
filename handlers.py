@@ -1751,6 +1751,72 @@ async def loaderremove_command(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 # ==========================================
+# Loader Working Status Announcements (Category A only)
+# ==========================================
+
+async def loader_working_status_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Broadcast loader open/close status to Category A client groups only."""
+    message = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not message or not chat or not user:
+        return
+
+    if chat.id != BOT_SETTINGS.get("delivery_group_id") or not is_delivery_user(user.id):
+        logger.warning("[LOADER_STATUS] Unauthorized status command from chat %s, user %s", chat.id, user.id)
+        await message.reply_text("⛔ This command is only available to authorized loaders in the Loader Group.")
+        return
+
+    command = (message.text or "").split()[0].split("@")[0].lower()
+    if command == "/close":
+        announcement = (
+            "🔴 <b>We are closed for today.</b>\n\n"
+            "We will open in the morning. Thank you for your patience! ❤️"
+        )
+        status_label = "closed"
+    elif command == "/open":
+        announcement = (
+            "🟢 <b>We are working now!</b>\n\n"
+            "You can send your new orders. Thank you! ❤️"
+        )
+        status_label = "open"
+    else:
+        return
+
+    client_group_ids = {
+        group_id for group_id, category in CLIENT_GROUPS_CACHE.items()
+        if category == "A"
+    }
+    source_group_id = BOT_SETTINGS.get("source_group_id")
+    if source_group_id and CLIENT_GROUPS_CACHE.get(source_group_id, "A") == "A":
+        client_group_ids.add(source_group_id)
+
+    if not client_group_ids:
+        await message.reply_text("⚠️ No Category A Client Groups are configured.")
+        return
+
+    sent = 0
+    failed = 0
+    for client_group_id in sorted(client_group_ids):
+        try:
+            await context.bot.send_message(
+                chat_id=client_group_id,
+                text=announcement,
+                parse_mode="HTML"
+            )
+            sent += 1
+        except TelegramError:
+            failed += 1
+            logger.exception("[LOADER_STATUS] Failed to send %s announcement to Category A group %s", status_label, client_group_id)
+
+    await message.reply_text(
+        f"✅ {status_label.capitalize()} announcement sent to {sent} Category A Client Group(s)."
+        + (f"\n⚠️ Failed: {failed}" if failed else "")
+    )
+    logger.info("[LOADER_STATUS] Loader %s announcement: sent=%s failed=%s", status_label, sent, failed)
+
+
+# ==========================================
 # Group Category Routing System Commands (v1.2)
 # ==========================================
 
