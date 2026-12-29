@@ -671,7 +671,7 @@ class TestCategoryBOptionalCPValidation(unittest.TestCase):
 
     def test_email_and_password_without_cp_is_accepted(self):
         from order_parser import parse_order_v2
-        message = "Email: customer@example.com\\nPassword: sample-pass"
+        message = "Email: customer@example.com\nPassword: sample-pass"
         parsed = parse_order_v2(message, category="B")
         result = validate_category_b_message(message, parsed)
         self.assertIsNotNone(result)
@@ -681,7 +681,7 @@ class TestCategoryBOptionalCPValidation(unittest.TestCase):
 
     def test_unlisted_9600_cp_is_preserved(self):
         from order_parser import parse_order_v2
-        message = "Email: customer@example.com\\nPassword: sample-pass\\n9600 CP"
+        message = "Email: customer@example.com\nPassword: sample-pass\n9600 CP"
         parsed = parse_order_v2(message, category="B")
         result = validate_category_b_message(message, parsed)
         self.assertIsNotNone(result)
@@ -690,7 +690,7 @@ class TestCategoryBOptionalCPValidation(unittest.TestCase):
         self.assertTrue(result["packages"])
 
     def test_invalid_message_without_email_is_rejected(self):
-        result = validate_category_b_message("Password: sample-pass\\n9600 CP", {})
+        result = validate_category_b_message("Password: sample-pass\n9600 CP", {})
         self.assertIsNone(result)
 
 
@@ -699,9 +699,9 @@ class TestSpanishFacebookNumber(unittest.TestCase):
 
     def test_numero_label_with_accent(self):
         message = (
-            "195#\\nFacebook\\nNick: pakito.gg 67\\n"
-            "Número: +584149481567\\nContraseña: sample-pass\\n"
-            "Códigos\\n2514 2342\\n4530 2586\\n5115 2180\\n5000"
+            "195#\nFacebook\nNick: pakito.gg 67\n"
+            "Número: +584149481567\nContraseña: sample-pass\n"
+            "Códigos\n2514 2342\n4530 2586\n5115 2180\n5000"
         )
         order = validate_facebook_order(message)
         self.assertIsNotNone(order)
@@ -711,7 +711,7 @@ class TestSpanishFacebookNumber(unittest.TestCase):
 
     def test_numero_label_without_accent(self):
         message = (
-            "Facebook\\nNumero: +584149481567\\nPassword: sample-pass\\n5000"
+            "Facebook\nNumero: +584149481567\nPassword: sample-pass\n5000"
         )
         order = validate_facebook_order(message)
         self.assertIsNotNone(order)
