@@ -357,7 +357,7 @@ def extract_facebook_password(text: Optional[str]) -> Optional[str]:
     """
     if not text:
         return None
-    match = re.search(r'\b(?:pass(?:word)?|pwd|psw|pas)\s*[:=\-]?\s*([^\r\n]+)', text, re.IGNORECASE)
+    match = re.search(r'\b(?:pass(?:word)?|pwd|psw|pas|contrase(?:ñ|n)a|clave)\s*[:=\-]?\s*([^\r\n]+)', text, re.IGNORECASE)
     if not match:
         return None
     val_line = match.group(1).strip()
@@ -398,7 +398,7 @@ def extract_facebook_account(text: Optional[str]) -> Optional[str]:
     # 1. Check labeled fields (e.g. Phone: ..., Number: ..., User: ..., ID: ...)
     label_patterns = [
         re.compile(
-            r'^\s*(?:phone(?:\s*number)?|mobile(?:\s*number)?|number|num|no\.?|contact|cell|tel)\s*[:=\-]\s*([^\r\n]+)',
+            r'^\s*(?:phone(?:\s*number)?|mobile(?:\s*number)?|number|num|n[uú]mero(?:\s+de\s+tel[eé]fono)?|no\.?|contact|cell|tel)\s*[:=\-]\s*([^\r\n]+)',
             re.IGNORECASE | re.MULTILINE
         ),
         re.compile(
@@ -457,7 +457,7 @@ def extract_facebook_account(text: Optional[str]) -> Optional[str]:
         if re.match(r'^(?:login\s*[:=\-]?\s*)?(?:facebook|fb)\b', line_clean, re.IGNORECASE):
             continue
         # Skip labeled field lines (already processed by label_patterns above)
-        if re.match(r'^(?:phone(?:\s*number)?|mobile|number|num|no\.?|contact|cell|tel|user(?:name)?|acc(?:ount)?|email|fb\s*id|uid|id)\s*[:=\-]', line_clean, re.IGNORECASE):
+        if re.match(r'^(?:phone(?:\s*number)?|mobile|number|num|n[uú]mero(?:\s+de\s+tel[eé]fono)?|no\.?|contact|cell|tel|user(?:name)?|acc(?:ount)?|email|fb\s*id|uid|id)\s*[:=\-]', line_clean, re.IGNORECASE):
             continue
         # Skip password lines
         if re.search(r'\b(?:pass(?:word)?|pwd|psw|pas)\b', line_clean, re.IGNORECASE):

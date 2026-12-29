@@ -16,7 +16,7 @@ import unittest
 import asyncio
 from telegram import BotCommand
 
-from email_parser import extract_email, extract_order_id, extract_package, extract_last_email
+from email_parser import extract_email, extract_order_id, extract_package, extract_last_email, validate_facebook_order
 from keywords import contains_order_keyword, is_calculation_summary
 from delivery import chunk_list
 from media_collector import user_session_manager
@@ -671,7 +671,7 @@ class TestCategoryBOptionalCPValidation(unittest.TestCase):
 
     def test_email_and_password_without_cp_is_accepted(self):
         from order_parser import parse_order_v2
-        message = "Email: customer@example.com\\nPassword: sample-pass"
+        message = "Email: customer@example.com\nPassword: sample-pass"
         parsed = parse_order_v2(message, category="B")
         result = validate_category_b_message(message, parsed)
         self.assertIsNotNone(result)
@@ -681,7 +681,7 @@ class TestCategoryBOptionalCPValidation(unittest.TestCase):
 
     def test_unlisted_9600_cp_is_preserved(self):
         from order_parser import parse_order_v2
-        message = "Email: customer@example.com\\nPassword: sample-pass\\n9600 CP"
+        message = "Email: customer@example.com\nPassword: sample-pass\n9600 CP"
         parsed = parse_order_v2(message, category="B")
         result = validate_category_b_message(message, parsed)
         self.assertIsNotNone(result)
@@ -690,5 +690,29 @@ class TestCategoryBOptionalCPValidation(unittest.TestCase):
         self.assertTrue(result["packages"])
 
     def test_invalid_message_without_email_is_rejected(self):
-        result = validate_category_b_message("Password: sample-pass\\n9600 CP", {})
+        result = validate_category_b_message("Password: sample-pass\n9600 CP", {})
         self.assertIsNone(result)
+
+
+class TestSpanishFacebookNumber(unittest.TestCase):
+    """Spanish Facebook phone labels must work in strict Category A validation."""
+
+    def test_numero_label_with_accent(self):
+        message = (
+            "195#\nFacebook\nNick: pakito.gg 67\n"
+            "Número: +584149481567\nContraseña: sample-pass\n"
+            "Códigos\n2514 2342\n4530 2586\n5115 2180\n5000"
+        )
+        order = validate_facebook_order(message)
+        self.assertIsNotNone(order)
+        self.assertEqual(order["email"], "+584149481567")
+        self.assertEqual(order["login_method"], "Facebook")
+        self.assertEqual(order["total_cp"], 5000)
+
+    def test_numero_label_without_accent(self):
+        message = (
+            "Facebook\nNumero: +584149481567\nPassword: sample-pass\n5000"
+        )
+        order = validate_facebook_order(message)
+        self.assertIsNotNone(order)
+        self.assertEqual(order["email"], "+584149481567")
