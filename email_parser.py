@@ -357,7 +357,7 @@ def extract_facebook_password(text: Optional[str]) -> Optional[str]:
     """
     if not text:
         return None
-    match = re.search(r'\b(?:pass(?:word)?|pwd|psw|pas)\s*[:=\-]?\s*([^\r\n]+)', text, re.IGNORECASE)
+    match = re.search(r'\b(?:pass(?:word)?|pwd|psw|pas|contrase(?:ñ|n)a|clave)\s*[:=\-]?\s*([^\r\n]+)', text, re.IGNORECASE)
     if not match:
         return None
     val_line = match.group(1).strip()
