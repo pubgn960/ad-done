@@ -197,11 +197,11 @@ class TestNormalAndDoubleCPDetection(unittest.TestCase):
 
     def test_activision_multiple_normal_packs_separated_by_plus(self):
         message = (
-            "196#\\n"
-            "ACTIVISION\\n"
-            "Zeycor\\n"
-            "sample.activision@example.com\\n"
-            "Contraseña: fake-password\\n"
+            "196#\n"
+            "ACTIVISION\n"
+            "Zeycor\n"
+            "sample.activision@example.com\n"
+            "Contraseña: fake-password\n"
             "5000+2400"
         )
         result = validate_order_fields(message)
