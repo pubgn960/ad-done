@@ -168,6 +168,37 @@ def should_suppress_media_group_warning(order_id: int, media_group_id: Optional[
     return False
 
 
+def validate_category_b_message(text: str, parsed_order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Validate Category B by account email; CP is optional and may be unpriced."""
+    login_method = parsed_order.get("login_method") or "Activision"
+    email = parsed_order.get("email") or extract_email(text)
+    # Facebook orders may use an international phone number instead of email.
+    identifier = email
+    if not identifier and str(login_method).lower() in {"facebook", "fb", "meta"}:
+        identifier = parsed_order.get("phone") or parsed_order.get("username")
+    if not identifier:
+        return None
+
+    package_items = extract_order_cp_packages(text)
+    extracted_package = extract_valid_cp_package(text)
+    if extracted_package:
+        package_desc = extracted_package
+    elif package_items:
+        package_desc = " + ".join(
+            item.get("formatted", f"{item.get('total_cp')} CP") for item in package_items
+        )
+    else:
+        package_desc = "Email Only (CP Not Specified)"
+
+    return {
+        "email": identifier,
+        "package": package_desc,
+        "order_type": "package" if package_items or extracted_package else "identifier_only",
+        "login_method": login_method,
+        "packages": package_items,
+    }
+
+
 def is_valid_price_string(text: str) -> bool:
     """Validates price string: numeric integers or decimals, optionally preceded by $ (e.g. 15, 15.5, $80, $20.50)."""
     return bool(re.match(r'^\$?\d+(\.\d+)?$', text.strip()))
@@ -406,22 +437,15 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
             bool(parsed_order.get("packages")),
         )
 
-    # Preserve the target bot's existing Category A/B validation and routing.
+    # Category B permits email-only and unpriced-CP orders; Category A stays strict.
     if category == "B":
-        email = parsed_order.get("email") or parsed_order.get("phone") or parsed_order.get("username")
-        login_method = parsed_order.get("login_method")
-        extracted_package = extract_valid_cp_package(text_content)
-        if not email or not extracted_package:
-            logger.info("[DETECTOR] Category B validation failed for message %s.", message.message_id)
+        validated = validate_category_b_message(text_content, parsed_order)
+        if not validated:
+            logger.info("[DETECTOR] Category B validation failed: no valid email in message %s.", message.message_id)
             return
-        package_desc = extracted_package
-        validated = {
-            "email": email,
-            "package": package_desc,
-            "order_type": "package",
-            "login_method": login_method,
-            "packages": extract_order_cp_packages(text_content),
-        }
+        email = validated["email"]
+        package_desc = validated["package"]
+        login_method = validated["login_method"]
     else:
         validated = validate_order_fields(text_content)
         if not validated:

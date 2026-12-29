@@ -22,7 +22,7 @@ from delivery import chunk_list
 from media_collector import user_session_manager
 from utils import is_super_admin, is_delivery_user
 from main import validate_bot_command
-from handlers import LOADER_ADD_SESSION, is_valid_price_string
+from handlers import LOADER_ADD_SESSION, is_valid_price_string, validate_category_b_message
 from database import (
     BOT_SETTINGS,
     AUTH_USERS_CACHE,
@@ -664,3 +664,31 @@ class TestBotOriginatedOrders(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCategoryBOptionalCPValidation(unittest.TestCase):
+    """Category B must not discard valid email orders when CP is missing/unpriced."""
+
+    def test_email_and_password_without_cp_is_accepted(self):
+        from order_parser import parse_order_v2
+        message = "Email: customer@example.com\\nPassword: sample-pass"
+        parsed = parse_order_v2(message, category="B")
+        result = validate_category_b_message(message, parsed)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["email"], "customer@example.com")
+        self.assertEqual(result["package"], "Email Only (CP Not Specified)")
+        self.assertEqual(result["order_type"], "identifier_only")
+
+    def test_unlisted_9600_cp_is_preserved(self):
+        from order_parser import parse_order_v2
+        message = "Email: customer@example.com\\nPassword: sample-pass\\n9600 CP"
+        parsed = parse_order_v2(message, category="B")
+        result = validate_category_b_message(message, parsed)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["email"], "customer@example.com")
+        self.assertIn("9600", result["package"])
+        self.assertTrue(result["packages"])
+
+    def test_invalid_message_without_email_is_rejected(self):
+        result = validate_category_b_message("Password: sample-pass\\n9600 CP", {})
+        self.assertIsNone(result)
