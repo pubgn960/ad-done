@@ -110,6 +110,7 @@ from utils import (
 )
 
 from smart_price_reader import parse_price_announcement
+from order_parser import parse_order_v2
 
 logger = logging.getLogger(__name__)
 
@@ -387,52 +388,44 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
         logger.info(f"[CLIENT] Calculation summary message ignored. Message ID: {message.message_id}")
         return
 
-    # Initial detection: complete email OR international phone with country code.
-    # CP/password/plus-sign-only messages must not trigger order processing.
-    detected, detection_reason = contains_order_keyword(text_content)
-    if not detected:
-        logger.debug(f"[DETECTOR] No account identifier found in message {message.message_id}. Ignored.")
+    # Smart Order Detection v2: all four conditions must be present before
+    # creating or forwarding an order (platform + identifier + credentials + CP).
+    category = CLIENT_GROUPS_CACHE.get(chat.id, "A")
+    parsed_order = parse_order_v2(text_content, category=category)
+    if not parsed_order.get("order_detected"):
+        logger.info(
+            "[DETECTOR] Incomplete order ignored (platform=%s identifier=%s credentials=%s package=%s).",
+            bool(parsed_order.get("login_method")),
+            bool(parsed_order.get("email") or parsed_order.get("phone") or parsed_order.get("username")),
+            bool(parsed_order.get("password") or parsed_order.get("recovery_codes")),
+            bool(parsed_order.get("packages")),
+        )
         return
 
-    logger.info(f"[DETECTOR] Initial account identifier detected: {detection_reason}")
-
-    # Determine Group Category before validation so Category B can accept identifier-only orders.
-    category = CLIENT_GROUPS_CACHE.get(chat.id, "A")
-
+    # Preserve the target bot's existing Category A/B validation and routing.
     if category == "B":
-        email = extract_email(text_content)
-        country_phone = re.search(r"(?<!\w)\+\d{8,15}(?!\d)", text_content)
-        is_facebook = bool(re.search(r"\b(?:facebook|fb)\b", text_content, re.IGNORECASE))
-        if not email and country_phone and is_facebook:
-            email = country_phone.group(0)
-            login_method = "Facebook"
-        elif email:
-            login_method = "Facebook" if is_facebook else "Activision"
-        else:
-            logger.info(f"[DETECTOR] Category B message {message.message_id} ignored: valid email or Facebook country-code phone required.")
-            return
-
+        email = parsed_order.get("email") or parsed_order.get("phone") or parsed_order.get("username")
+        login_method = parsed_order.get("login_method")
         extracted_package = extract_valid_cp_package(text_content)
-        package_desc = extracted_package or (
-            "Facebook (CP Not Specified)" if login_method == "Facebook"
-            else "Email Only (CP Not Specified)"
-        )
+        if not email or not extracted_package:
+            logger.info("[DETECTOR] Category B strict validation failed for message %s.", message.message_id)
+            return
+        package_desc = extracted_package
         validated = {
             "email": email,
             "package": package_desc,
-            "order_type": "package" if extracted_package else "identifier_only",
+            "order_type": "package",
             "login_method": login_method,
             "packages": extract_order_cp_packages(text_content),
         }
     else:
-        # Category A strict validation is intentionally unchanged.
         validated = validate_order_fields(text_content)
         if not validated:
-            logger.info(f"[DETECTOR] Strict validation failed for message {message.message_id}. Ignored.")
+            logger.info("[DETECTOR] Category A strict validation failed for message %s.", message.message_id)
             return
         email = validated["email"]
         package_desc = validated["package"]
-        login_method = validated.get("login_method", "Activision")
+        login_method = validated.get("login_method", parsed_order.get("login_method") or "Activision")
 
     logger.info(f"[DETECTOR] Valid {login_method} {validated['order_type']} order detected: account={email}, package={package_desc}")
     logger.info(f"[PARSER] Package: {package_desc}")
