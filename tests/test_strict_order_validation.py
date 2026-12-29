@@ -195,6 +195,23 @@ class TestNormalAndDoubleCPDetection(unittest.TestCase):
         ]:
             self.assertIsNone(extract_valid_cp_package(bad), f"Should reject {bad}")
 
+    def test_activision_multiple_normal_packs_separated_by_plus(self):
+        message = (
+            "196#\n"
+            "ACTIVISION\n"
+            "Zeycor\n"
+            "sample.activision@example.com\n"
+            "Contraseña: fake-password\n"
+            "5000+2400"
+        )
+        result = validate_order_fields(message)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["login_method"], "Activision")
+        self.assertEqual(result["order_type"], "multi_cp")
+        self.assertEqual([item["total_cp"] for item in result["packages"]], [5000, 2400])
+        self.assertEqual(result["total_cp"], 7400)
+        self.assertEqual(result["package"], "5000 CP | 2400 CP")
+
     def test_shared_validate_order_fields_distinguishes_normal_and_double(self):
         norm = validate_order_fields("user@company.pk 5000")
         self.assertIsNotNone(norm)

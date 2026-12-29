@@ -294,6 +294,35 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
             "formatted": f"{value} CP"
         }))
 
+    # Also accept a list of separate normal packs written with '+' (e.g. 5000+2400).
+    # Supported Double CP event pairs were already captured above and must remain one item.
+    multi_pattern = r'(?<![.+\d-])(\d+(?:\s*\+\s*\d+)+)(?![.+\d-])'
+    for match in re.finditer(multi_pattern, normalized):
+        start, end = match.span()
+        if inside_double(start, end):
+            continue
+        line_start = normalized.rfind("\n", 0, start) + 1
+        prefix_on_line = normalized[line_start:start]
+        if NON_CP_NUMBER_PREFIX_RE.search(prefix_on_line):
+            continue
+        values = [part.strip() for part in re.split(r'\s*\+\s*', match.group(1))]
+        if len(values) < 2 or any(not value.isdigit() or int(value) not in Config.KNOWN_CP_PACKAGES for value in values):
+            continue
+        offset = start
+        for value in values:
+            value_start = normalized.find(value, offset, end)
+            value_end = value_start + len(value)
+            if not any(value_start < occupied_end and value_end > occupied_start for occupied_start, occupied_end in occupied):
+                numeric_value = int(value)
+                found.append((value_start, value_end, {
+                    "package_type": "normal",
+                    "package_key": str(numeric_value),
+                    "combination": None,
+                    "total_cp": numeric_value,
+                    "formatted": f"{numeric_value} CP"
+                }))
+            offset = value_end
+
     found.sort(key=lambda item: item[0])
     return [item[2] for item in found]
 
