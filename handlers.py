@@ -388,19 +388,23 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
         logger.info(f"[CLIENT] Calculation summary message ignored. Message ID: {message.message_id}")
         return
 
-    # Smart Order Detection v2: all four conditions must be present before
-    # creating or forwarding an order (platform + identifier + credentials + CP).
+    # Smart Order Detection v2 parses the complete structured format and enforces
+    # all four conditions in its own order_detected result. Keep the target bot's
+    # established legacy validators as a compatibility path for existing customers
+    # who submit the older compact "email + CP" format.
     category = CLIENT_GROUPS_CACHE.get(chat.id, "A")
     parsed_order = parse_order_v2(text_content, category=category)
-    if not parsed_order.get("order_detected"):
+    strict_detected = bool(parsed_order.get("order_detected"))
+
+    if not strict_detected:
         logger.info(
-            "[DETECTOR] Incomplete order ignored (platform=%s identifier=%s credentials=%s package=%s).",
+            "[DETECTOR] Smart format incomplete (platform=%s identifier=%s credentials=%s package=%s); "
+            "checking legacy format compatibility.",
             bool(parsed_order.get("login_method")),
             bool(parsed_order.get("email") or parsed_order.get("phone") or parsed_order.get("username")),
             bool(parsed_order.get("password") or parsed_order.get("recovery_codes")),
             bool(parsed_order.get("packages")),
         )
-        return
 
     # Preserve the target bot's existing Category A/B validation and routing.
     if category == "B":
@@ -408,7 +412,7 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
         login_method = parsed_order.get("login_method")
         extracted_package = extract_valid_cp_package(text_content)
         if not email or not extracted_package:
-            logger.info("[DETECTOR] Category B strict validation failed for message %s.", message.message_id)
+            logger.info("[DETECTOR] Category B validation failed for message %s.", message.message_id)
             return
         package_desc = extracted_package
         validated = {
@@ -421,7 +425,7 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
     else:
         validated = validate_order_fields(text_content)
         if not validated:
-            logger.info("[DETECTOR] Category A strict validation failed for message %s.", message.message_id)
+            logger.info("[DETECTOR] Category A validation failed for message %s.", message.message_id)
             return
         email = validated["email"]
         package_desc = validated["package"]
