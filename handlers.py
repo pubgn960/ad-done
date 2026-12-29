@@ -406,21 +406,30 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
             bool(parsed_order.get("packages")),
         )
 
-    # Preserve the target bot's existing Category A/B validation and routing.
+    # Category B accepts a valid email even when CP is absent or not in the
+    # configured price catalog. Keep any CP quantities separately when present.
     if category == "B":
-        email = parsed_order.get("email") or parsed_order.get("phone") or parsed_order.get("username")
-        login_method = parsed_order.get("login_method")
-        extracted_package = extract_valid_cp_package(text_content)
-        if not email or not extracted_package:
-            logger.info("[DETECTOR] Category B validation failed for message %s.", message.message_id)
+        email = parsed_order.get("email") or extract_email(text_content)
+        login_method = parsed_order.get("login_method") or "Activision"
+        if not email:
+            logger.info("[DETECTOR] Category B validation failed: no valid email in message %s.", message.message_id)
             return
-        package_desc = extracted_package
+
+        package_items = extract_order_cp_packages(text_content)
+        extracted_package = extract_valid_cp_package(text_content)
+        if extracted_package:
+            package_desc = extracted_package
+        elif package_items:
+            package_desc = " + ".join(item.get("formatted", f"{item.get('total_cp')} CP") for item in package_items)
+        else:
+            package_desc = "Email Only (CP Not Specified)"
+
         validated = {
             "email": email,
             "package": package_desc,
-            "order_type": "package",
+            "order_type": "package" if package_items or extracted_package else "identifier_only",
             "login_method": login_method,
-            "packages": extract_order_cp_packages(text_content),
+            "packages": package_items,
         }
     else:
         validated = validate_order_fields(text_content)
