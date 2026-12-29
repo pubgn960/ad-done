@@ -296,12 +296,12 @@ def extract_order_cp_packages(text: Optional[str]) -> List[Dict[str, Any]]:
 
     # Also accept a list of separate normal packs written with '+' (e.g. 5000+2400).
     # Supported Double CP event pairs were already captured above and must remain one item.
-    multi_pattern = r'(?<![.\\-+\\d])(\\d+(?:\\s*\\+\\s*\\d+)+)(?![.\\-+\\d])'
-    for match in re.finditer(multi_pattern, normalized):
+    multi_pattern = r'(?<![.+\d-])(\d+(?:\s*\+\s*\d+)+)(?![.+\d-])'
+        line_start = normalized.rfind("\n", 0, start) + 1
         start, end = match.span()
         if inside_double(start, end):
             continue
-        line_start = normalized.rfind("\\n", 0, start) + 1
+        values = [part.strip() for part in re.split(r'\s*\+\s*', match.group(1))]
         prefix_on_line = normalized[line_start:start]
         if NON_CP_NUMBER_PREFIX_RE.search(prefix_on_line):
             continue
