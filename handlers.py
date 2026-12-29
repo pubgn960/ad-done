@@ -168,6 +168,32 @@ def should_suppress_media_group_warning(order_id: int, media_group_id: Optional[
     return False
 
 
+def validate_category_b_message(text: str, parsed_order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Validate Category B by account email; CP is optional and may be unpriced."""
+    email = parsed_order.get("email") or extract_email(text)
+    if not email:
+        return None
+
+    package_items = extract_order_cp_packages(text)
+    extracted_package = extract_valid_cp_package(text)
+    if extracted_package:
+        package_desc = extracted_package
+    elif package_items:
+        package_desc = " + ".join(
+            item.get("formatted", f"{item.get('total_cp')} CP") for item in package_items
+        )
+    else:
+        package_desc = "Email Only (CP Not Specified)"
+
+    return {
+        "email": email,
+        "package": package_desc,
+        "order_type": "package" if package_items or extracted_package else "identifier_only",
+        "login_method": parsed_order.get("login_method") or "Activision",
+        "packages": package_items,
+    }
+
+
 def is_valid_price_string(text: str) -> bool:
     """Validates price string: numeric integers or decimals, optionally preceded by $ (e.g. 15, 15.5, $80, $20.50)."""
     return bool(re.match(r'^\$?\d+(\.\d+)?$', text.strip()))
@@ -406,31 +432,15 @@ async def source_group_handler(update: Update, context: ContextTypes.DEFAULT_TYP
             bool(parsed_order.get("packages")),
         )
 
-    # Category B accepts a valid email even when CP is absent or not in the
-    # configured price catalog. Keep any CP quantities separately when present.
+    # Category B permits email-only and unpriced-CP orders; Category A stays strict.
     if category == "B":
-        email = parsed_order.get("email") or extract_email(text_content)
-        login_method = parsed_order.get("login_method") or "Activision"
-        if not email:
+        validated = validate_category_b_message(text_content, parsed_order)
+        if not validated:
             logger.info("[DETECTOR] Category B validation failed: no valid email in message %s.", message.message_id)
             return
-
-        package_items = extract_order_cp_packages(text_content)
-        extracted_package = extract_valid_cp_package(text_content)
-        if extracted_package:
-            package_desc = extracted_package
-        elif package_items:
-            package_desc = " + ".join(item.get("formatted", f"{item.get('total_cp')} CP") for item in package_items)
-        else:
-            package_desc = "Email Only (CP Not Specified)"
-
-        validated = {
-            "email": email,
-            "package": package_desc,
-            "order_type": "package" if package_items or extracted_package else "identifier_only",
-            "login_method": login_method,
-            "packages": package_items,
-        }
+        email = validated["email"]
+        package_desc = validated["package"]
+        login_method = validated["login_method"]
     else:
         validated = validate_order_fields(text_content)
         if not validated:
