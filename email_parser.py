@@ -386,7 +386,7 @@ def extract_facebook_password(text: Optional[str]) -> Optional[str]:
     """
     if not text:
         return None
-    match = re.search(r'\b(?:pass(?:word)?|pwd|psw|pas)\s*[:=\-]?\s*([^\r\n]+)', text, re.IGNORECASE)
+    match = re.search(r'\b(?:pass(?:word)?|pwd|psw|pas|contrase(?:ñ|n)a)\s*[:=\-]?\s*([^\r\n]+)', text, re.IGNORECASE)
     if not match:
         return None
     val_line = match.group(1).strip()
@@ -394,7 +394,7 @@ def extract_facebook_password(text: Optional[str]) -> Optional[str]:
         return None
     # Cut off if subsequent labels appear on the same line (e.g. Code:, 2FA:)
     inline_cutoff = re.split(
-        r'\b(?:code|codes|backup|2fa|otp|auth|pin|price|rs|pkr|usd)\b',
+        r'\b(?:code|codes|c[oó]digo|c[oó]digos|backup|2fa|otp|auth|pin|price|rs|pkr|usd)\b',
         val_line,
         maxsplit=1,
         flags=re.IGNORECASE
@@ -410,7 +410,7 @@ def extract_facebook_password(text: Optional[str]) -> Optional[str]:
         return None
     if extract_double_cp_package(candidate_pass) or extract_normal_cp_package(candidate_pass):
         return None
-    if token.lower().rstrip(":") in {"code", "codes", "2fa", "otp", "backup", "pin"}:
+    if token.lower().rstrip(":") in {"code", "codes", "código", "códigos", "codigo", "codigos", "2fa", "otp", "backup", "pin"}:
         return None
     return token
 
@@ -427,7 +427,7 @@ def extract_facebook_account(text: Optional[str]) -> Optional[str]:
     # 1. Check labeled fields (e.g. Phone: ..., Number: ..., User: ..., ID: ...)
     label_patterns = [
         re.compile(
-            r'^\s*(?:phone(?:\s*number)?|mobile(?:\s*number)?|number|num|no\.?|contact|cell|tel)\s*[:=\-]\s*([^\r\n]+)',
+            r'^\s*(?:phone(?:\s*number)?|mobile(?:\s*number)?|number|n[uú]mero|num|no\.?|contact|cell|tel)\s*[:=\-]\s*([^\r\n]+)',
             re.IGNORECASE | re.MULTILINE
         ),
         re.compile(
@@ -446,7 +446,7 @@ def extract_facebook_account(text: Optional[str]) -> Optional[str]:
             candidate = match.group(1).strip()
             # Cut off inline subsequent labels like Pass: or Code:
             inline_cutoff = re.split(
-                r'\b(?:pass(?:word)?|pwd|psw|pas|code|codes|2fa|otp|backup|price)\b',
+                r'\b(?:pass(?:word)?|pwd|psw|pas|contrase(?:ñ|n)a|code|codes|c[oó]digo|c[oó]digos|2fa|otp|backup|price)\b',
                 candidate,
                 maxsplit=1,
                 flags=re.IGNORECASE
@@ -486,13 +486,13 @@ def extract_facebook_account(text: Optional[str]) -> Optional[str]:
         if re.match(r'^(?:login\s*[:=\-]?\s*)?(?:facebook|fb)\b', line_clean, re.IGNORECASE):
             continue
         # Skip labeled field lines (already processed by label_patterns above)
-        if re.match(r'^(?:phone(?:\s*number)?|mobile|number|num|no\.?|contact|cell|tel|user(?:name)?|acc(?:ount)?|email|fb\s*id|uid|id)\s*[:=\-]', line_clean, re.IGNORECASE):
+        if re.match(r'^(?:phone(?:\s*number)?|mobile|number|n[uú]mero|num|no\.?|contact|cell|tel|user(?:name)?|acc(?:ount)?|email|fb\s*id|uid|id)\s*[:=\-]', line_clean, re.IGNORECASE):
             continue
         # Skip password lines
-        if re.search(r'\b(?:pass(?:word)?|pwd|psw|pas)\b', line_clean, re.IGNORECASE):
+        if re.search(r'\b(?:pass(?:word)?|pwd|psw|pas|contrase(?:ñ|n)a)\b', line_clean, re.IGNORECASE):
             continue
         # Skip verification code / 2FA lines
-        if re.search(r'\b(?:code|codes|backup|2fa|otp|auth|pin)\b', line_clean, re.IGNORECASE):
+        if re.search(r'\b(?:code|codes|c[oó]digo|c[oó]digos|backup|2fa|otp|auth|pin)\b', line_clean, re.IGNORECASE):
             continue
         # Skip title / header lines
         if re.match(r'^(?:fast\s*recharge|\bcodm\b|order\b)', line_clean, re.IGNORECASE):
