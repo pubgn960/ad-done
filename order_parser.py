@@ -458,10 +458,10 @@ def parse_order_v2(
                     # satisfying the password requirement on incomplete orders.
                     candidate_lower = l_str.lower().strip()
                     if (
-                        re.search(r"\\bcp\\s*[:=\\-]?\\s*\\d+", candidate_lower, re.IGNORECASE)
-                        or re.search(r"\\b(?:cp\\s*pack(?:age)?|pack\\s*cp)\\b", candidate_lower, re.IGNORECASE)
-                        or re.match(r"^(?:activision|facebook|fb|google|apple|line|vk|twitter|guest)\\b", candidate_lower)
-                        or re.match(r"^(?:email|e-mail|phone|mobile|username|user|password|pass|pwd|order|customer)\\s*[:=#-]", candidate_lower)
+                        re.search(r"\bcp\s*[:=\-]?\s*\d+", candidate_lower, re.IGNORECASE)
+                        or re.search(r"\b(?:cp\s*pack(?:age)?|pack\s*cp)\b", candidate_lower, re.IGNORECASE)
+                        or re.match(r"^(?:activision|facebook|fb|google|apple|line|vk|twitter|guest)\b", candidate_lower)
+                        or re.match(r"^(?:email|e-mail|phone|mobile|username|user|password|pass|pwd|order|customer)\s*[:=#-]", candidate_lower)
                     ):
                         continue
                     password = l_str
