@@ -170,8 +170,13 @@ def should_suppress_media_group_warning(order_id: int, media_group_id: Optional[
 
 def validate_category_b_message(text: str, parsed_order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Validate Category B by account email; CP is optional and may be unpriced."""
+    login_method = parsed_order.get("login_method") or "Activision"
     email = parsed_order.get("email") or extract_email(text)
-    if not email:
+    # Facebook orders may use an international phone number instead of email.
+    identifier = email
+    if not identifier and str(login_method).lower() in {"facebook", "fb", "meta"}:
+        identifier = parsed_order.get("phone") or parsed_order.get("username")
+    if not identifier:
         return None
 
     package_items = extract_order_cp_packages(text)
@@ -186,10 +191,10 @@ def validate_category_b_message(text: str, parsed_order: Dict[str, Any]) -> Opti
         package_desc = "Email Only (CP Not Specified)"
 
     return {
-        "email": email,
+        "email": identifier,
         "package": package_desc,
         "order_type": "package" if package_items or extracted_package else "identifier_only",
-        "login_method": parsed_order.get("login_method") or "Activision",
+        "login_method": login_method,
         "packages": package_items,
     }
 
