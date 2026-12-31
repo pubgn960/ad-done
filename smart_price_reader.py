@@ -34,6 +34,7 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
     """Extract explicit values from varied layouts without guessing missing data."""
     result: dict[str, Any] = {
         "normal_prices": {},
+        "speed_prices": {"Fast": {}, "Normal": {}, "Slow": {}},
         "bonus_offers": [],
         "delivery_info": {},
         "account_type": None,
@@ -45,6 +46,8 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
         return result
 
     normal: dict[int, str] = {}
+    speed_prices: dict[str, dict[int, str]] = {"Fast": {}, "Normal": {}, "Slow": {}}
+    speed_section: str | None = None
     offers: dict[int, dict[str, Any]] = {}
     delivery: dict[str, str] = {}
     warnings: list[str] = []
@@ -71,16 +74,27 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
             continue
 
         if re.search(r"\b(cp\s*prices?|normal\s*cp|regular\s*cp)\b", low):
+            speed_section = None
             section = "normal"
             last_offer = None
             continue
         if re.search(r"\b(bonus|deal\s*offer|account\s*offers?)\b", low):
+            speed_section = None
             section = "bonus"
+
+        # Explicit speed price sections, e.g. "FAST PRICES" followed by CP price rows.
+        speed_heading = re.match(r"^\s*(fast|normal|slow)(?:\s+(?:cp\s+)?prices?)\s*:?\s*$", line, re.I)
+        if speed_heading:
+            speed_section = speed_heading.group(1).title()
+            section = "speed_prices"
+            last_offer = None
+            continue
 
         # Delivery lines can be split across multiple lines (e.g. Fast ... then maximum 24h).
         speed = SPEED_RE.search(line)
         if speed and re.search(r"delivery|speed|\d+\s*(?:h|hr|hour|day)", low):
             delivery[speed.group(1).title()] = line
+            speed_section = None
             section = "delivery"
             continue
         if section == "delivery" and re.search(r"maximum|max\.?\s*\d|\d+\s*(?:h|hr|hour|day)", low):
@@ -122,9 +136,12 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
                     last_offer["details"].append(line)
                 continue
 
-        # Normal CP prices: accept arrows, colon, equals, spaces and comma notation.
-        match = next((m for pattern in CP_PRICE_PATTERNS if (m := pattern.search(line))), None)
-        if match and section != "bonus" and "+" not in line and "double" not in low:
+        # Speed-tagged rows such as "Fast: 420 CP -> $5".
+        inline_speed = re.match(r"^\s*(fast|normal|slow)\s*[:|]\s*(.+)$", line, re.I)
+        price_line = inline_speed.group(2) if inline_speed else line
+        active_speed = inline_speed.group(1).title() if inline_speed else speed_section
+        match = next((m for pattern in CP_PRICE_PATTERNS if (m := pattern.search(price_line))), None)
+        if match and section != "bonus" and "+" not in price_line and "double" not in low:
             try:
                 cp = int(match.group("cp").replace(",", ""))
                 price = _money(match.group("price"))
@@ -133,6 +150,12 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
                 continue
             if cp <= 0:
                 warnings.append(f"Invalid CP amount: {line}")
+            elif active_speed:
+                if cp in speed_prices[active_speed]:
+                    warnings.append(f"Duplicate {active_speed} CP entry ignored: {line}")
+                else:
+                    speed_prices[active_speed][cp] = price
+                section = "speed_prices"
             elif cp in normal:
                 warnings.append(f"Duplicate CP entry ignored: {line}")
             else:
@@ -147,7 +170,7 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
 
     if pending_offer_price is not None:
         warnings.append(f"Offer price {pending_offer_price} was not followed by a 10/20/30 CP account tier.")
-    if not normal:
+    if not normal and not any(speed_prices.values()):
         warnings.append("No explicit Normal CP price entries were found.")
     if not offers:
         warnings.append("No explicit 10/20/30 CP account offers were found.")
@@ -156,6 +179,7 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
 
     result.update({
         "normal_prices": normal,
+        "speed_prices": {name: values for name, values in speed_prices.items() if values},
         "bonus_offers": [offers[k] for k in sorted(offers)],
         "delivery_info": delivery,
         "warnings": warnings,
