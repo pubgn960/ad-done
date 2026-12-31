@@ -31,6 +31,7 @@ class TestMoveOrderCommand(unittest.IsolatedAsyncioTestCase):
             patch.object(handlers, "get_order_by_loader_msg_id", new=AsyncMock(return_value=order)),
             patch.object(handlers, "clear_order_loader_assignment", new=AsyncMock(return_value=True)) as clear_assignment,
             patch.object(handlers, "update_order_status", new=AsyncMock()) as update_status,
+            patch.object(handlers, "safe_set_message_reaction", new=AsyncMock(return_value=True)) as react,
             patch.dict(handlers.BOT_SETTINGS, {"payment_review_group_id": -100222, "delivery_group_id": -100111}),
         ):
             await handlers.move_order_command(update, context)
@@ -41,7 +42,8 @@ class TestMoveOrderCommand(unittest.IsolatedAsyncioTestCase):
         clear_assignment.assert_awaited_once_with(808)
         update_status.assert_awaited_once_with(808, "Pending")
         message.reply_text.assert_awaited_once()
-        self.assertIn("Payment Group", message.reply_text.await_args.args[0])
+        self.assertEqual(message.reply_text.await_args.args[0], "Order Moved ✅")
+        react.assert_awaited_once_with(bot, -100111, 9001, emoji="👎", log_tag="[MOVE]")
 
     async def test_command_requires_reply_to_order_card(self):
         message = SimpleNamespace(reply_to_message=None, reply_text=AsyncMock())
