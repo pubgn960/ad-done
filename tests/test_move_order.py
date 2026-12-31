@@ -31,7 +31,7 @@ class TestMoveOrderCommand(unittest.IsolatedAsyncioTestCase):
             patch.object(handlers, "get_order_by_loader_msg_id", new=AsyncMock(return_value=order)),
             patch.object(handlers, "clear_order_loader_assignment", new=AsyncMock(return_value=True)) as clear_assignment,
             patch.object(handlers, "update_order_status", new=AsyncMock()) as update_status,
-            patch.dict(handlers.BOT_SETTINGS, {"payment_review_group_id": -100222}),
+            patch.dict(handlers.BOT_SETTINGS, {"payment_review_group_id": -100222, "delivery_group_id": -100111}),
         ):
             await handlers.move_order_command(update, context)
 
@@ -52,7 +52,7 @@ class TestMoveOrderCommand(unittest.IsolatedAsyncioTestCase):
         )
         context = SimpleNamespace(bot=SimpleNamespace(send_message=AsyncMock()))
 
-        with patch.object(handlers, "is_delivery_user", return_value=True):
+        with patch.object(handlers, "is_delivery_user", return_value=True), patch.dict(handlers.BOT_SETTINGS, {"delivery_group_id": -100111}):
             await handlers.move_order_command(update, context)
 
         message.reply_text.assert_awaited_once()
