@@ -951,7 +951,16 @@ async def price_callback_handler(update: Update, context: ContextTypes.DEFAULT_T
 
         # Check for automatic Category A price based on order package or Double CP combo
         normal_prices, double_prices = await get_category_a_prices()
-        matched_price = get_category_a_price(order.package, normal_prices, double_prices)
+        announcement = await get_category_a_announcement_settings()
+        speed_prices = announcement.get("delivery_info", {}).get("_speed_prices", {})
+        # Use an explicitly stored order speed when available; otherwise Fast is the default.
+        selected_speed = str(getattr(order, "delivery_speed", None) or "Fast").title()
+        selected_prices = speed_prices.get(selected_speed, {})
+        if selected_prices:
+            selected_prices = {int(cp): price for cp, price in selected_prices.items()}
+            matched_price = get_category_a_price(order.package, selected_prices, double_prices)
+        else:
+            matched_price = get_category_a_price(order.package, normal_prices, double_prices)
         if matched_price:
             new_price_text = f"💰 Price: {matched_price}"
             reply_target_id = order.original_message_id or query.message.message_id
@@ -2697,6 +2706,16 @@ async def getprice_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     lines = ["💰 <b>Current Category A Price List</b>", "", "<b>Normal CP Prices</b>"]
     for package in sorted(normal_prices, reverse=True):
         lines.append(f"{package:,} CP → {html.escape(normal_prices[package])}")
+    speed_prices = extra["delivery_info"].get("_speed_prices", {})
+    if speed_prices:
+        lines.extend(["", "<b>Speed-wise CP Prices</b>"])
+        for speed in ("Fast", "Normal", "Slow"):
+            prices = speed_prices.get(speed, {})
+            if prices:
+                lines.append(f"<b>{speed}</b>")
+                for cp, price in sorted(prices.items(), key=lambda item: int(item[0]), reverse=True):
+                    lines.append(f"{int(cp):,} CP → {html.escape(str(price))}")
+        lines.append("Default speed: Fast")
     if extra["delivery_info"].get("Account Type"):
         lines.append("Account Type: " + html.escape(str(extra["delivery_info"]["Account Type"])))
     lines.extend(["", "<b>Bonus Account Offers</b>"])
@@ -2746,7 +2765,7 @@ async def category_a_price_update_text_handler(update: Update, context: ContextT
         return
 
     draft = parse_price_announcement(message.text or "")
-    if not (draft["normal_prices"] or draft["bonus_offers"] or draft["delivery_info"]):
+    if not (draft["normal_prices"] or draft.get("speed_prices") or draft["bonus_offers"] or draft["delivery_info"]):
         await message.reply_text("❌ Koi supported price, offer ya delivery detail extract nahi hui. /updateprice dobara use karein.")
         CATEGORY_A_PRICE_UPDATE_SESSION.pop(user.id, None)
         return
@@ -2761,6 +2780,17 @@ async def category_a_price_update_text_handler(update: Update, context: ContextT
             lines.append(f"{cp:,} CP → {html.escape(price)}")
     else:
         lines.append("No new Normal CP prices found — existing catalog will remain unchanged.")
+    lines.extend(["", "<b>Speed-wise CP Prices</b>"])
+    if draft.get("speed_prices"):
+        for speed in ("Fast", "Normal", "Slow"):
+            prices = draft["speed_prices"].get(speed, {})
+            if prices:
+                lines.append(f"<b>{speed}</b>")
+                for cp, price in sorted(prices.items(), reverse=True):
+                    lines.append(f"{cp:,} CP → {html.escape(price)}")
+        lines.append("Default speed: Fast")
+    else:
+        lines.append("No speed-specific prices found.")
     lines.extend(["", "<b>Bonus Account Offers</b>"])
     if draft["bonus_offers"]:
         for offer in draft["bonus_offers"]:
@@ -2815,10 +2845,16 @@ async def smart_price_review_callback_handler(update: Update, context: ContextTy
     if draft["normal_prices"]:
         _, current_double = await get_category_a_prices()
         await replace_category_a_prices(draft["normal_prices"], {})
-    if draft["bonus_offers"] or draft["delivery_info"]:
+    if draft["bonus_offers"] or draft["delivery_info"] or draft.get("speed_prices"):
         current = await get_category_a_announcement_settings()
         offers = draft["bonus_offers"] if draft["bonus_offers"] else current["bonus_offers"]
-        delivery = draft["delivery_info"] if draft["delivery_info"] else current["delivery_info"]
+        delivery = dict(current["delivery_info"])
+        delivery.update(draft["delivery_info"])
+        if draft.get("speed_prices"):
+            delivery["_speed_prices"] = {
+                speed: {str(cp): price for cp, price in prices.items()}
+                for speed, prices in draft["speed_prices"].items()
+            }
         if draft.get("account_type"):
             delivery["Account Type"] = draft["account_type"]
         if draft.get("password_instruction"):
@@ -2830,6 +2866,7 @@ async def smart_price_review_callback_handler(update: Update, context: ContextTy
     await query.edit_message_text(
         "✅ <b>Price announcement saved successfully.</b>\n"
         f"Normal CP prices: {len(draft['normal_prices'])} extracted\n"
+        f"Speed-wise CP prices: {sum(len(v) for v in draft.get('speed_prices', {}).values())} extracted\n"
         f"Bonus offers: {len(draft['bonus_offers'])} extracted\n"
         f"Delivery entries: {len(draft['delivery_info'])} extracted\n"
         "Double CP: Disabled\nCategory B: Unchanged.",
