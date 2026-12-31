@@ -779,6 +779,21 @@ async def set_order_loader_message_id(order_id: int, loader_message_id: int, loa
         logger.info(f"Forwarded Order | Order ID: #{order_id} -> Loader Msg ID: {loader_message_id} (Loader Group: {loader_group_id})")
 
 
+async def clear_order_loader_assignment(order_id: int) -> bool:
+    """Clears the active loader message mapping after an order is returned to Payment Review."""
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            update(Order)
+            .where(Order.id == order_id)
+            .values(loader_group_id=None, loader_message_id=None)
+        )
+        await session.commit()
+        changed = bool(result.rowcount)
+        if changed:
+            logger.info("[LOADER] Cleared loader assignment for returned Order #%s.", order_id)
+        return changed
+
+
 async def get_order_by_id(order_id: int) -> Optional[Order]:
     """Retrieves an Order by Order ID with images eagerly loaded."""
     async with AsyncSessionLocal() as session:
