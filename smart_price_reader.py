@@ -74,10 +74,12 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
             continue
 
         if re.search(r"\b(cp\s*prices?|normal\s*cp|regular\s*cp)\b", low):
+            speed_section = None
             section = "normal"
             last_offer = None
             continue
         if re.search(r"\b(bonus|deal\s*offer|account\s*offers?)\b", low):
+            speed_section = None
             section = "bonus"
 
         # Explicit speed price sections, e.g. "FAST PRICES" followed by CP price rows.
@@ -92,6 +94,7 @@ def parse_price_announcement(text: str) -> dict[str, Any]:
         speed = SPEED_RE.search(line)
         if speed and re.search(r"delivery|speed|\d+\s*(?:h|hr|hour|day)", low):
             delivery[speed.group(1).title()] = line
+            speed_section = None
             section = "delivery"
             continue
         if section == "delivery" and re.search(r"maximum|max\.?\s*\d|\d+\s*(?:h|hr|hour|day)", low):
