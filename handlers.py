@@ -959,6 +959,8 @@ async def price_callback_handler(update: Update, context: ContextTypes.DEFAULT_T
         if selected_prices:
             selected_prices = {int(cp): price for cp, price in selected_prices.items()}
             matched_price = get_category_a_price(order.package, selected_prices, double_prices)
+            if not matched_price:
+                matched_price = get_category_a_price(order.package, normal_prices, double_prices)
         else:
             matched_price = get_category_a_price(order.package, normal_prices, double_prices)
         if matched_price:
