@@ -28,6 +28,7 @@ from handlers import (
     source_group_handler,
     edited_message_handler,
     delivery_group_handler,
+    move_order_command,
     client_cancel_callback_handler,
     duplicate_order_callback_handler,
     category_b_approval_callback_handler,
@@ -204,6 +205,7 @@ def main() -> None:
     application.add_handler(CommandHandler("setup", setup_command))
     application.add_handler(CommandHandler("source", source_command))
     application.add_handler(CommandHandler("delivery", delivery_command))
+    application.add_handler(CommandHandler("move", move_order_command))
     application.add_handler(CommandHandler("open", loader_working_status_command))
     application.add_handler(CommandHandler("close", loader_working_status_command))
     application.add_handler(CommandHandler("paymentgroup", paymentgroup_command))
