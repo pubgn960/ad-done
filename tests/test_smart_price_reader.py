@@ -85,9 +85,9 @@ class SmartPriceReaderTests(unittest.TestCase):
 
     def test_speed_price_sections_are_parsed_separately(self):
         draft = parse_price_announcement(
-            "FAST PRICES\\n420 CP → $5\\n880 CP → $9\\n"
-            "NORMAL PRICES\\n420 CP → $4.5\\n"
-            "SLOW PRICES\\n420 CP → $4"
+            "FAST PRICES\n420 CP → $5\n880 CP → $9\n"
+            "NORMAL PRICES\n420 CP → $4.5\n"
+            "SLOW PRICES\n420 CP → $4"
         )
         self.assertEqual(draft["speed_prices"], {
             "Fast": {420: "$5", 880: "$9"},
@@ -97,7 +97,7 @@ class SmartPriceReaderTests(unittest.TestCase):
 
     def test_inline_speed_prices_are_parsed(self):
         draft = parse_price_announcement(
-            "Fast: 420 CP → $5\\nNormal: 420 CP → $4.5\\nSlow: 420 CP → $4"
+            "Fast: 420 CP → $5\nNormal: 420 CP → $4.5\nSlow: 420 CP → $4"
         )
         self.assertEqual(draft["speed_prices"], {
             "Fast": {420: "$5"},
