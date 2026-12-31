@@ -65,6 +65,7 @@ from database import (
     reset_groups,
     create_order,
     set_order_loader_message_id,
+    clear_order_loader_assignment,
     get_order_by_id,
     get_pending_order_by_email,
     get_order_by_loader_msg_id,
@@ -1420,6 +1421,73 @@ async def client_cancel_callback_handler(update: Update, context: ContextTypes.D
             logger.exception(f"[CLIENT_CANCEL] Failed to notify client that Order #{order.id} remains active: {e}")
         logger.info(f"[CLIENT_CANCEL] Loader selected Wait for Order #{order.id}; client may request cancellation again.")
         return
+
+
+async def move_order_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Return a loader order to Payment Review so an admin can reassign it."""
+    message = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not message or not chat or not user:
+        return
+
+    is_known_loader = chat.id == BOT_SETTINGS.get("delivery_group_id") or any(
+        loader.get("group_id") == chat.id for loader in LOADERS_CACHE.values()
+    )
+    if not is_known_loader:
+        return
+
+    if not (is_delivery_user(user.id) or is_admin(user.id)):
+        await message.reply_text("⛔ You are not authorized to move orders.")
+        return
+
+    reply_to = message.reply_to_message
+    if not reply_to:
+        await message.reply_text("⚠️ /move command ko loader ke original forwarded order message par reply karke chalayein.")
+        return
+
+    # Only the currently assigned loader card is accepted. Old/stale cards cannot move an order twice.
+    order = await get_order_by_loader_msg_id(reply_to.message_id)
+    if not order or order.loader_group_id != chat.id:
+        await message.reply_text("❌ Is reply se koi active order match nahi hua. Current loader order card par reply karein.")
+        return
+
+    if order.status not in {"Pending", "Approved"}:
+        await message.reply_text(f"⚠️ Order #{order.id} move nahi ho sakta. Current status: {order.status}.")
+        return
+
+    payment_group_id = BOT_SETTINGS.get("payment_review_group_id") or Config.PAYMENT_REVIEW_GROUP_ID
+    if not payment_group_id:
+        await message.reply_text("❌ Payment Group configured nahi hai. Pehle Payment Group mein /paymentgroup chalayein.")
+        return
+
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("📦 Select Loader", callback_data=f"catb_accept:{order.id}"),
+        InlineKeyboardButton("❌ Cancel Order", callback_data=f"catb_reject:{order.id}")
+    ]])
+    try:
+        await context.bot.send_message(
+            chat_id=payment_group_id,
+            text=(
+                f"🔄 <b>ORDER RETURNED FROM LOADER</b>\n\n"
+                f"<b>Order ID:</b> #{order.id}\n"
+                f"<b>Account:</b> {html.escape(order.email)}\n"
+                f"<b>Package:</b> {html.escape(order.package or 'N/A')}\n"
+                f"<b>Previous Loader:</b> {html.escape(chat.title or str(chat.id))}\n\n"
+                "Select another loader to continue."
+            ),
+            reply_markup=keyboard,
+            parse_mode="HTML"
+        )
+    except Exception:
+        logger.exception("[MOVE] Failed to return Order #%s to Payment Review Group.", order.id)
+        await message.reply_text("❌ Order Payment Group mein wapas nahi bheja ja saka. Loader assignment abhi change nahi hui.")
+        return
+
+    await clear_order_loader_assignment(order.id)
+    await update_order_status(order.id, "Pending")
+    await message.reply_text(f"✅ Order #{order.id} Payment Group mein wapas bhej diya gaya. Ab naya loader assign kar sakte hain.")
+    logger.info("[MOVE] Order #%s returned from loader group %s to Payment Review Group %s.", order.id, chat.id, payment_group_id)
 
 
 async def delivery_group_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
