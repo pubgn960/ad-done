@@ -2844,7 +2844,7 @@ async def smart_price_review_callback_handler(update: Update, context: ContextTy
     draft = session["draft"]
     if draft["normal_prices"]:
         _, current_double = await get_category_a_prices()
-        await replace_category_a_prices(draft["normal_prices"], {})
+        await replace_category_a_prices(draft["normal_prices"], current_double)
     if draft["bonus_offers"] or draft["delivery_info"] or draft.get("speed_prices"):
         current = await get_category_a_announcement_settings()
         offers = draft["bonus_offers"] if draft["bonus_offers"] else current["bonus_offers"]
