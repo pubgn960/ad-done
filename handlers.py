@@ -1486,7 +1486,14 @@ async def move_order_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     await clear_order_loader_assignment(order.id)
     await update_order_status(order.id, "Pending")
-    await message.reply_text(f"✅ Order #{order.id} Payment Group mein wapas bhej diya gaya. Ab naya loader assign kar sakte hain.")
+    await safe_set_message_reaction(
+        context.bot,
+        chat.id,
+        reply_to.message_id,
+        emoji="👎",
+        log_tag="[MOVE]"
+    )
+    await message.reply_text("Order Moved ✅")
     logger.info("[MOVE] Order #%s returned from loader group %s to Payment Review Group %s.", order.id, chat.id, payment_group_id)
 
 
